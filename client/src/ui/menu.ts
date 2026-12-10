@@ -6,6 +6,7 @@ export interface MenuActions {
   createLobby(): void;
   joinLobby(code: string): void;
   settingsChanged(): void;
+  sound(kind: 'hover' | 'click'): void;
 }
 
 const CAMERAS = ['Chase', 'Cockpit', 'Hood'];
@@ -36,6 +37,14 @@ export class Menu {
     foot.textContent = credit;
     this.root.append(this.body, this.extra, foot);
     document.body.appendChild(this.root);
+    const button = (e: Event) => (e.target as HTMLElement).closest('button');
+    let over: Element | null = null;
+    this.root.addEventListener('pointerover', (e) => {
+      const next = button(e);
+      if (next && next !== over) actions.sound('hover');
+      over = next;
+    });
+    this.root.addEventListener('click', (e) => button(e) && actions.sound('click'));
     window.addEventListener('keydown', (e) => this.key(e));
     this.main();
   }
@@ -113,7 +122,7 @@ export class Menu {
     input.focus();
   }
 
-  private settingsPage(focus = 'volume') {
+  private settingsPage(focus = 'slider') {
     const s = this.settings;
     const change = (field: string, apply: () => void) => () => {
       apply();
@@ -124,20 +133,27 @@ export class Menu {
     const body = this.page(
       `${BRAND}<h3>Settings</h3>
       <div class="buttons">
-        <button class="btn" data-act="volume">VOLUME  ${Math.round(s.volume * 100)}%</button>
+        <label class="slider">SOUND EFFECTS <input type="range" min="0" max="100" step="5" value="${Math.round(s.volume * 100)}" /> <b>${Math.round(s.volume * 100)}%</b></label>
         <button class="btn" data-act="quality">QUALITY  ${s.quality.toUpperCase()}</button>
         <button class="btn" data-act="camera">CAMERA  ${CAMERAS[s.camera].toUpperCase()}</button>
         <button class="btn small" data-act="back">BACK</button>
       </div>`,
       {
-        volume: change('volume', () => (s.volume = s.volume >= 0.99 ? 0 : Math.min(1, s.volume + 0.1))),
         quality: change('quality', () => (s.quality = s.quality === 'high' ? 'low' : 'high')),
         camera: change('camera', () => (s.camera = ((s.camera + 1) % 3) as Settings['camera'])),
         back: () => this.main(),
       },
       () => this.main(),
     );
-    body.querySelector<HTMLElement>(`[data-act="${focus}"]`)?.focus();
+    const slider = body.querySelector<HTMLInputElement>('input[type=range]')!;
+    slider.oninput = () => {
+      s.volume = Number(slider.value) / 100;
+      body.querySelector('.slider b')!.textContent = `${slider.value}%`;
+      saveSettings(s);
+      this.actions.settingsChanged();
+      this.actions.sound('click');
+    };
+    (focus === 'slider' ? slider : body.querySelector<HTMLElement>(`[data-act="${focus}"]`))?.focus();
   }
 
   private controlsPage() {
@@ -164,6 +180,7 @@ export class Menu {
     const list = this.focusables();
     const at = list.indexOf(document.activeElement as HTMLElement);
     list[(at + step + list.length) % list.length]?.focus();
+    this.actions.sound('hover');
   }
 
   private key(e: KeyboardEvent) {
@@ -187,8 +204,16 @@ export class Menu {
       this.padWas[i] = now;
       return fresh;
     };
-    if (pressed(13) || pressed(15)) this.move(1);
-    if (pressed(12) || pressed(14)) this.move(-1);
+    const slider = document.activeElement instanceof HTMLInputElement && document.activeElement.type === 'range' ? document.activeElement : null;
+    const nudge = (direction: number) => {
+      if (!slider) return this.move(direction);
+      slider.stepUp(direction);
+      slider.dispatchEvent(new Event('input'));
+    };
+    if (pressed(13)) this.move(1);
+    if (pressed(12)) this.move(-1);
+    if (pressed(15)) nudge(1);
+    if (pressed(14)) nudge(-1);
     if (pressed(0)) (document.activeElement as HTMLElement)?.click();
     if (pressed(1)) this.back?.();
   }

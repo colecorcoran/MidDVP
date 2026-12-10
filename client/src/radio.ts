@@ -173,11 +173,16 @@ export class Radio {
     this.hideTimer = window.setTimeout(() => this.overlay.classList.add('hidden'), 3000);
   }
 
+  /** Dip for a moment so a big effect stands out. */
+  punch() {
+    this.duck = 0.35;
+  }
+
   /** Quieter under nitro, quieter still during a crash. */
   update(dt: number, boost: number, crashing: boolean, muted: boolean) {
     if (!this.ctx) return;
     const target = crashing ? 0.2 : 1 - boost * 0.4;
-    this.duck += (target - this.duck) * Math.min(1, dt * 8);
+    this.duck += (target - this.duck) * Math.min(1, dt * 4);
     this.out.gain.value = muted ? 0 : this.volume * this.duck;
   }
 

@@ -48,6 +48,8 @@ export interface SimEvent {
   type: SimEventType;
   carId: string;
   value: number;
+  /** For near misses: -1 passed on the left, 1 on the right. */
+  side?: number;
 }
 
 export interface GameState {

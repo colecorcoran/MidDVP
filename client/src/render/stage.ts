@@ -16,13 +16,14 @@ const LensShader = {
     uHit: { value: 0 },
     uAspect: { value: 1 },
     uLines: { value: 0 },
+    uPulse: { value: 0 },
   },
   vertexShader: /* glsl */ `
     varying vec2 vUv;
     void main() { vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }`,
   fragmentShader: /* glsl */ `
     uniform sampler2D tDiffuse;
-    uniform float uTime, uBoost, uSpeed, uHit, uAspect, uLines;
+    uniform float uTime, uBoost, uSpeed, uHit, uAspect, uLines, uPulse;
     varying vec2 vUv;
     float hash(vec2 p) { return fract(sin(dot(p, vec2(41.3, 289.1))) * 43758.5453); }
 
@@ -46,7 +47,7 @@ const LensShader = {
       vec2 c = uv - vec2(0.5, 0.48);
       float edge = dot(c, c);
       float blur = (uBoost * 0.045 + max(uSpeed - 0.6, 0.0) * 0.02) * smoothstep(0.03, 0.35, edge);
-      float ca = 0.0016 + uBoost * 0.006 + uHit * 0.012;
+      float ca = 0.0016 + uBoost * 0.006 + uHit * 0.012 + uPulse * 0.016;
       vec3 col = vec3(0.0);
       for (int i = 0; i < 8; i++) {
         vec2 p = uv - c * blur * float(i) / 7.0;
@@ -70,6 +71,7 @@ const LensShader = {
           * smoothstep(0.42, 0.95, rad) * 0.28;
       }
       col *= 1.0 - edge * 0.75;
+      col += vec3(0.1, 0.2, 0.3) * uPulse * (0.25 + edge * 1.5);
       col = mix(col, col * vec3(1.6, 0.5, 0.45), uHit * smoothstep(0.05, 0.4, edge));
       col += vec3(0.02, 0.08, 0.16) * uBoost * smoothstep(0.1, 0.45, edge);
       col += (hash(vUv * 731.0 + fract(uTime)) - 0.5) * 0.025;
@@ -157,6 +159,10 @@ export class Stage {
   }
 
   low = false;
+
+  pulse(amount: number) {
+    this.lens.uniforms.uPulse.value = amount;
+  }
 
   setQuality(low: boolean) {
     this.low = low;

@@ -1,6 +1,9 @@
 import * as THREE from 'three';
 import {
   DT,
+  LEFT_EDGE,
+  SHOULDER_L,
+  PLAYER_WIDTH,
   MAX_SPEED,
   loadRoute,
   type Road,
@@ -74,6 +77,10 @@ function start(data: RoadData) {
   // the menu fly-by cruises the last stretch, where the skyline is biggest
   const viaduct = data.bridges.find((b) => b.kind === 'viaduct')?.s ?? 11000;
   const sound = new Sound();
+  // split juice: a blink of slow motion, a flash and a camera kick
+  let hitStop = 0;
+  let pulse = 0;
+  const ahead = new Set<number>();
   const settings = loadSettings();
   const cockpit = new Cockpit();
   const radio = new Radio();
@@ -108,6 +115,7 @@ function start(data: RoadData) {
   const camVelocity = new THREE.Vector3();
   const lastCam = new THREE.Vector3();
   let camD = 0;
+  let baseFov = 62;
   let southS = 0;
 
   // multiplayer: where we start, and when the shared race clock began
@@ -133,7 +141,8 @@ function start(data: RoadData) {
     hud.showDrive();
     mode = 'countdown';
     countdown = 3;
-    sound.tone(440);
+    ahead.clear();
+    sound.countdown();
   };
 
   const onAction = (action: Action) => {
@@ -175,6 +184,7 @@ function start(data: RoadData) {
       solo: () => begin(),
       createLobby: () => online.create(),
       joinLobby: (code) => online.join(code),
+      sound: (kind) => (kind === 'hover' ? sound.hover() : sound.click()),
       settingsChanged: () => {
         low = settings.quality === 'low';
         stage.setQuality(low);
@@ -252,15 +262,19 @@ function start(data: RoadData) {
       if (e.type === 'split' || e.type === 'nearmiss') {
         const title = car.chain > 1 ? `${car.chain} IN A ROW` : e.type === 'split' ? 'LANE SPLIT!' : 'NEAR MISS';
         const chain = car.chain > 1 ? `CHAIN x${chainMultiplier(car.chain)} ` : '';
-        hud.popup(title, `${chain}+$${e.value}`, e.type === 'split' || car.chain > 1 ? '' : 'minor');
-        if (e.type === 'split') sound.split(car.chain);
-        else sound.whoosh();
+        hud.popup(title, `${chain}+$${e.value}`, e.type === 'split' ? 'punch' : car.chain > 1 ? '' : 'minor');
+        if (e.type === 'split') {
+          sound.split(car.chain);
+          radio.punch();
+          hitStop = 0.08;
+          pulse = 1;
+        } else sound.nearMiss(car.chain, e.side ?? 1);
       } else if (e.type === 'bank') {
         hud.popup('BANKED', `$${e.value}`, 'minor');
-        sound.tone(880, 0.15);
-        sound.tone(1320, 0.2, 0.18, 0.08);
+        sound.bank();
       } else if (e.type === 'lost') {
         hud.popup('CHAIN LOST', `-$${e.value}`, 'bad');
+        sound.lost();
       } else if (e.type === 'hit') {
         sound.hit();
         shake = 0.5 + e.value * 0.5;
@@ -278,14 +292,13 @@ function start(data: RoadData) {
           sparks.emit(point, velocity, 4, 1.2, 1.8, 2.2); // glass
         }
       } else if (e.type === 'scrape') {
-        sound.scrape();
         shake = Math.max(shake, 0.25);
         burstSparks(18);
       } else if (e.type === 'boost') {
-        sound.ignite();
         shake = Math.max(shake, 0.35);
       } else if (e.type === 'finish') {
         mode = 'finished';
+        sound.fanfare();
         let best = Infinity;
         try {
           best = Number(localStorage.getItem(BEST_KEY)) || Infinity;
@@ -379,6 +392,10 @@ function start(data: RoadData) {
     player.showHeadlights(cameraMode === 0);
     player.update(renderTime, braking, car.boosting, steerVisual, car.speed, car.hitTimer > 0);
 
+    hitStop = Math.max(0, hitStop - dt);
+    pulse = Math.max(0, pulse - dt * 4);
+    stage.pulse(pulse);
+
     // --- camera ---
     boostBlend = car.boost;
     // how wild the trails and particles get
@@ -418,7 +435,8 @@ function start(data: RoadData) {
     camera.lookAt(lookTarget);
     if (!title) camera.rotateZ(-car.latV * 0.0025);
     const fov = mode === 'title' ? 56 : 58 + quick * 14 + boostBlend * 18;
-    camera.fov += (fov - camera.fov) * Math.min(1, dt * 4);
+    baseFov += (fov - baseFov) * Math.min(1, dt * 4);
+    camera.fov = baseFov - pulse * pulse * 5; // the kick
     camera.updateProjectionMatrix();
     camVelocity.subVectors(camera.position, lastCam).divideScalar(Math.max(dt, 1e-3));
     if (camVelocity.length() > 120) camVelocity.set(0, 0, 0);
@@ -438,6 +456,11 @@ function start(data: RoadData) {
       const ts = t.s + t.speed * lag;
       const y = pose(road, ts, t.d, t.yaw, point);
       fleet.add(t.kind, t.color, point.x, point.y, point.z, y, Math.atan(f.slope), t.braking, blinkOn ? t.signal : 0);
+      // whoosh as we draw level with someone
+      if (ts > s) ahead.add(t.id);
+      else if (ahead.delete(t.id) && mode === 'racing' && car.speed - t.speed > 8 && Math.abs(t.d - d) < 9) {
+        sound.pass(Math.sign(t.d - d), t.kind >= 3, 1 - Math.abs(t.d - d) / 12);
+      }
       const kind = TRAFFIC_KINDS[t.kind];
       const side = kind.width / 2 - 0.36;
       const red = t.braking ? 3 : 1.3;
@@ -517,7 +540,7 @@ function start(data: RoadData) {
     }
     flames.update(dt);
     if (car.speed > 8 && !title) emitSpray(road, s - 1.6, d, car.speed, 1);
-    const slow = car.crashTimer > 0 ? 0.3 : 1;
+    const slow = car.crashTimer > 0 ? 0.3 : hitStop > 0 ? 0.2 : 1;
     spray.update(dt * slow);
     sparks.update(dt * slow);
     rain.update(dt * slow, camera, camVelocity);
@@ -530,7 +553,11 @@ function start(data: RoadData) {
     if (inside) cockpit.draw(dt, car.speed, steerVisual, car.boost);
 
     radio.update(dt, car.boost, car.crashTimer > 0, sound.isMuted);
-    sound.update(car.speed, throttleNow, car.boosting, driving);
+    const leftWall = LEFT_EDGE - SHOULDER_L + PLAYER_WIDTH / 2;
+    const rightWall = road.rightEdge(car.s) + road.shoulder(car.s) - PLAYER_WIDTH / 2;
+    const scraping = car.speed > 5 && (car.d <= leftWall + 0.03 || car.d >= rightWall - 0.03);
+    const skid = car.speed > 25 ? Math.max(brakingNow ? 0.8 : 0, (Math.abs(car.latV) - 8) / 4) : 0;
+    sound.update(car.speed, throttleNow, car.boosting, driving, scraping, skid);
     online.update(road, camera, renderTime, low);
     online.send(car, brakingNow);
     if (mode !== 'title') {
@@ -569,10 +596,10 @@ function start(data: RoadData) {
         mode = 'racing';
         hud.countdown('GO!');
         setTimeout(() => hud.countdown(''), 800);
-        sound.tone(880, 0.4);
+        sound.go();
       } else {
         hud.countdown(String(Math.ceil(countdown)));
-        if (Math.ceil(countdown) !== before) sound.tone(440);
+        if (Math.ceil(countdown) !== before) sound.countdown();
       }
     }
     if (online.active && (mode === 'racing' || mode === 'finished')) {
@@ -581,7 +608,7 @@ function start(data: RoadData) {
       for (let n = 0; state.tick < Math.floor(due / DT) && n < 600; n++) tick();
       accumulator = Math.min(DT, Math.max(0, due - state.tick * DT));
     } else if (mode === 'racing' || mode === 'finished') {
-      accumulator += dt;
+      accumulator += dt * (hitStop > 0 ? 0.25 : 1);
       while (accumulator >= DT) {
         tick();
         accumulator -= DT;

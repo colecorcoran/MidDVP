@@ -192,7 +192,7 @@ function stepCar(state: GameState, car: CarState, input: InputFrame, road: Road,
         car.nitro = Math.min(1, car.nitro + 0.28 * gain);
         car.used.push(t.id, mate.id);
       } else if (clear >= 0 && clear < NEAR_GAP) {
-        reward(car, 'nearmiss', 12 + kmh * 0.1, emit);
+        reward(car, 'nearmiss', 12 + kmh * 0.1, (type, value) => state.events.push({ type, carId: car.id, value: value ?? 0, side: Math.sign(dd) }));
         car.nitro = Math.min(1, car.nitro + 0.08 * gain);
         car.used.push(t.id);
       }

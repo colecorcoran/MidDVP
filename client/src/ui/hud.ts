@@ -143,7 +143,7 @@ export class Hud {
     return 'Downtown';
   }
 
-  popup(big: string, small = '', style: '' | 'bad' | 'minor' = '') {
+  popup(big: string, small = '', style: '' | 'bad' | 'minor' | 'punch' = '') {
     const p = this.el.popup;
     p.className = style;
     p.innerHTML = '';
