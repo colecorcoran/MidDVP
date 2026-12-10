@@ -110,6 +110,9 @@ function start(data: RoadData) {
   let camD = 0;
   let southS = 0;
 
+  // multiplayer: where we start, and when the shared race clock began
+  let raceAt = 0;
+  let mySlot = 0;
   const reset = () => {
     state = createGame(seed, [ME], road, mySlot);
     traffic = new TrafficSim(road, seed);
@@ -182,9 +185,7 @@ function start(data: RoadData) {
     },
     data.credit,
   );
-  // multiplayer: the race clock follows the wall clock so everyone stays together
-  let raceAt = 0;
-  let mySlot = 0;
+  // the multiplayer race clock follows the wall clock so everyone stays together
   const online = new Multiplayer(menu, scene, {
     start: (race: RaceStart) => {
       seed = race.seed;
