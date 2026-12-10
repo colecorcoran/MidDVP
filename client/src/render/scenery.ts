@@ -1,7 +1,7 @@
 // Everything beside and above the road: valley, trees, river, bridges, signs, city.
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { LEFT_EDGE, SHOULDER_R, finishLine, type Road, type RoadFrame } from '@middvp/shared';
+import { LEFT_EDGE, SHOULDER_R, type Road, type RoadFrame } from '@middvp/shared';
 import type { RoadData } from '../data.ts';
 import { chunks, ribbon } from './road.ts';
 import { COMMON, roadsideMaterial, shared } from './shaders.ts';
@@ -274,36 +274,40 @@ export function buildSigns(data: RoadData, road: Road) {
     group.add(g);
   };
 
-  gantry(140, signTexture(['DON VALLEY PKWY', 'NORTH'], 'to Hwy 401 / 404'), 9, 3.4);
+  gantry(road.startS + 130, signTexture(['DON VALLEY PKWY', 'SOUTH'], 'to Downtown'), 9, 3.4);
   for (const exit of data.exits) {
-    if (exit.s > finishLine(road) - 300) continue;
+    if (exit.s > road.finishS - 300 || exit.s < road.startS + 500) continue;
     const label = exit.ref ? `EXIT ${exit.ref}` : 'EXIT';
-    gantry(Math.max(250, exit.s - 220), signTexture(exit.name.split(' / '), label), 8.6, 3.2);
+    gantry(exit.s - 220, signTexture(exit.name.split(' / '), label), 8.6, 3.2);
   }
-  gantry(finishLine(road) - 400, signTexture(['Hwy 401'], 'FINISH 400 m'), 8, 3);
+  gantry(road.finishS - 400, signTexture(['Richmond Street', 'Downtown'], 'FINISH 400 m'), 9, 3.4);
 
-  // finish arch of light
-  const s = finishLine(road);
+  // glowing finish line across the road at the Richmond Street exit
+  const s = road.finishS;
   const f = road.frame(s, frame);
   const finish = new THREE.Group();
-  const neon = new THREE.MeshBasicMaterial({ color: new THREE.Color(0.2, 3.2, 3.8) });
+  const cyan = new THREE.MeshBasicMaterial({ color: new THREE.Color(0.2, 3.2, 3.8) });
+  const white = new THREE.MeshBasicMaterial({ color: new THREE.Color(2.4, 2.6, 2.8) });
   const left = LEFT_EDGE - 1.2;
-  const right = road.rightEdge(s) + SHOULDER_R;
-  for (const [w, h, x, y] of [
-    [0.4, 8, left, 4],
-    [0.4, 8, right, 4],
-    [right - left, 0.4, (left + right) / 2, 8],
-  ]) {
-    const mesh = new THREE.Mesh(new THREE.BoxGeometry(w, h, 0.4), neon);
-    mesh.position.set(x, y, 0);
+  const right = road.rightEdge(s) + road.shoulder(s) + 4;
+  const add = (geo: THREE.BufferGeometry, mat: THREE.Material, x: number, y: number, z = 0) => {
+    const mesh = new THREE.Mesh(geo, mat);
+    mesh.position.set(x, y, z);
     finish.add(mesh);
+  };
+  add(new THREE.BoxGeometry(0.4, 8, 0.4), cyan, left, 4);
+  add(new THREE.BoxGeometry(0.4, 8, 0.4), cyan, right, 4);
+  add(new THREE.BoxGeometry(right - left, 0.4, 0.4), cyan, (left + right) / 2, 8);
+  const tile = 0.9;
+  const checker = new THREE.PlaneGeometry(tile, tile).rotateX(-Math.PI / 2);
+  for (let i = 0; i * tile < right - left; i++) {
+    for (let j = 0; j < 3; j++) add(checker, (i + j) % 2 ? white : cyan, left + (i + 0.5) * tile, 0.03, (j - 1) * tile);
   }
-  const banner = new THREE.Mesh(
-    new THREE.PlaneGeometry(9, 2.4),
-    new THREE.MeshBasicMaterial({ map: signTexture(['FINISH · HWY 401'], '', 1024, 270) }),
+  add(
+    new THREE.PlaneGeometry(10, 2.6),
+    new THREE.MeshBasicMaterial({ map: signTexture(['FINISH · RICHMOND ST'], '', 1024, 270) }),
+    (left + right) / 2, 6.4, 0.3,
   );
-  banner.position.set((left + right) / 2, 6.4, 0.3);
-  finish.add(banner);
   const p = road.toWorld(s, 0);
   finish.position.set(p.x, p.y, p.z);
   finish.rotation.y = Math.atan2(-f.tx, -f.tz);

@@ -8,26 +8,25 @@ import {
   PLAYER_LENGTH,
   PLAYER_WIDTH,
   SHOULDER_L,
-  SHOULDER_R,
-  laneCenter,
 } from './constants.ts';
 import type { Road, RoadFrame } from './road.ts';
 import { TRAFFIC_KINDS, TRAFFIC_SPEED, trafficInRange, type TrafficCar } from './traffic.ts';
 import type { CarState, GameState, InputFrame, SimEventType } from './types.ts';
 
-export const START_S = 40;
-export const finishLine = (road: Road) => road.length - 120;
 
-export function createGame(seed: number, playerIds: string[]): GameState {
+/** Cars start parked side by side in the lay-by on the right shoulder. */
+export function createGame(seed: number, playerIds: string[], road: Road, firstSlot = 0): GameState {
   const cars: Record<string, CarState> = {};
   playerIds.forEach((id, i) => {
     cars[id] = {
       id,
-      s: START_S,
-      d: laneCenter((i + 1) % 3),
-      speed: 28,
+      s: road.startS,
+      d: road.rightEdge(road.startS) + 1.3 + (i + firstSlot) * 2.2,
+      speed: 0,
       latV: 0,
       nitro: 0.35,
+      bestChain: 0,
+      cash: 0,
       boosting: false,
       boost: 0,
       splitting: false,
@@ -106,7 +105,7 @@ function stepCar(state: GameState, car: CarState, input: InputFrame, road: Road,
 
   // --- barriers ---
   const lo = LEFT_EDGE - SHOULDER_L + PLAYER_WIDTH / 2;
-  const hi = road.rightEdge(car.s) + SHOULDER_R - PLAYER_WIDTH / 2;
+  const hi = road.rightEdge(car.s) + road.shoulder(car.s) - PLAYER_WIDTH / 2;
   if (car.d < lo || car.d > hi) {
     car.d = clamp(car.d, lo, hi);
     if (Math.abs(car.latV) > 1.5) emit('scrape', Math.abs(car.latV));
@@ -180,7 +179,7 @@ function stepCar(state: GameState, car: CarState, input: InputFrame, road: Road,
   if (!finished) {
     car.score += car.speed * DT * (car.boosting ? 2 : 1);
     car.topSpeed = Math.max(car.topSpeed, car.speed);
-    if (car.s >= finishLine(road)) {
+    if (car.s >= road.finishS) {
       car.finished = true;
       emit('finish', car.time);
     }

@@ -75,3 +75,6 @@ body { font-family: "Avenir Next Condensed", "Roboto Condensed", "Arial Narrow",
   #map { display: none; }
   #nitro { left: 24px; transform: none; }
 }
+
+.btn { pointer-events: auto; align-self: flex-start; font: italic 700 22px/1 "Avenir Next Condensed", "Arial Narrow", sans-serif; letter-spacing: 0.12em; color: var(--ink); background: rgba(10, 16, 32, 0.75); border: 1px solid rgba(255, 255, 255, 0.35); padding: 12px 26px; cursor: pointer; transform: skewX(-8deg); }
+.btn:hover, .btn:focus-visible { background: var(--amber); border-color: var(--amber); color: #190d00; outline: none; }

@@ -1,4 +1,4 @@
-import { LANE_W, LEFT_EDGE } from './constants.ts';
+import { LANE_W, LEFT_EDGE, SHOULDER_R } from './constants.ts';
 
 export interface RoadFrame {
   x: number;
@@ -17,6 +17,10 @@ export interface RoadFrame {
 /** A one-way carriageway sampled at even spacing. Positions are (s along road, d across it). */
 export class Road {
   readonly count: number;
+  startS = 40;
+  finishS: number;
+  /** Where on-ramps join, in metres along the road. */
+  ramps: number[] = [];
   readonly length: number;
   private readonly heading: Float64Array;
   private readonly curve: Float64Array;
@@ -28,6 +32,7 @@ export class Road {
   ) {
     this.count = data.length / 4;
     this.length = (this.count - 1) * spacing;
+    this.finishS = this.length - 120;
     this.heading = new Float64Array(this.count);
     this.curve = new Float64Array(this.count);
     for (let i = 0; i < this.count; i++) {
@@ -73,6 +78,12 @@ export class Road {
     return LEFT_EDGE + this.data[i * 4 + 3] * LANE_W;
   }
 
+  /** Paved shoulder width. It opens into a lay-by where the race starts. */
+  shoulder(s: number): number {
+    const k = Math.min(1, Math.max(0, (s - this.startS + 90) / 40), Math.max(0, (this.startS + 110 - s) / 50));
+    return SHOULDER_R + 7 * k;
+  }
+
   /** World position of road coordinates. The right-hand vector is (-tz, tx). */
   toWorld(s: number, d: number, out = { x: 0, y: 0, z: 0 }) {
     const f = this.frame(s, scratch);
@@ -84,3 +95,25 @@ export class Road {
 }
 
 const scratch = {} as RoadFrame;
+
+export interface RouteData {
+  spacing: number;
+  road: number[];
+  oncoming: number[];
+  startS: number;
+  finishS: number;
+  ramps: number[];
+  oncomingRamps: number[];
+}
+
+/** The raced carriageway and the oncoming one, exactly as every client and test sees them. */
+export function loadRoute(data: RouteData) {
+  const road = new Road(data.road, data.spacing);
+  road.startS = data.startS;
+  road.finishS = data.finishS;
+  road.ramps = data.ramps;
+  const oncoming = new Road(data.oncoming, data.spacing);
+  oncoming.startS = -1000;
+  oncoming.ramps = data.oncomingRamps;
+  return { road, oncoming };
+}

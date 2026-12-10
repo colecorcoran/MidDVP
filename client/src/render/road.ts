@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { LEFT_EDGE, SHOULDER_L, SHOULDER_R, LANE_W, type Road, type RoadFrame } from '@middvp/shared';
+import { LEFT_EDGE, SHOULDER_L, LANE_W, type Road, type RoadFrame } from '@middvp/shared';
 import { COMMON, LAMP_D, LAMP_HEIGHT, LAMP_SPACING, roadsideMaterial, shared } from './shaders.ts';
 import { glowPoints, radialTexture } from './sprites.ts';
 
@@ -202,10 +202,10 @@ export function buildCarriageway(road: Road, uniforms: RoadUniforms, skipLamp: (
   const concrete = roadsideMaterial(0x6d7078, 1.3);
   const steel = roadsideMaterial(0x7b828c, 1.6, 0.15);
   const m = LEFT_EDGE - SHOULDER_L;
-  const edge = (s: number) => road.rightEdge(s) + SHOULDER_R;
+  const edge = (s: number) => road.rightEdge(s) + road.shoulder(s);
 
   chunks(road, (from, to) => {
-    group.add(ribbon(road, from, to, (s) => [[m - 0.5, 0], [road.rightEdge(s) + SHOULDER_R + 0.6, 0]], asphalt));
+    group.add(ribbon(road, from, to, (s) => [[m - 0.5, 0], [edge(s) + 0.6, 0]], asphalt));
     // concrete median barrier
     group.add(
       ribbon(road, from, to, () => [[m, 0], [m - 0.12, 0.25], [m - 0.22, 0.95], [m - 0.42, 0.95], [m - 0.55, 0]], concrete),

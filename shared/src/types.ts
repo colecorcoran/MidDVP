@@ -32,6 +32,8 @@ export interface CarState {
   lastNearId: number;
   time: number;
   topSpeed: number;
+  bestChain: number;
+  cash: number;
   finished: boolean;
 }
 

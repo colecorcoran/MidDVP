@@ -2,7 +2,8 @@ import * as THREE from 'three';
 import {
   DT,
   MAX_SPEED,
-  Road,
+  loadRoute,
+  type Road,
   TRAFFIC_KINDS,
   TRAFFIC_SPEED,
   createGame,
@@ -28,11 +29,10 @@ import { Hud } from './ui/hud.ts';
 type Mode = 'title' | 'countdown' | 'racing' | 'paused' | 'finished';
 const ME = 'p1';
 const params = new URLSearchParams(location.search);
-const BEST_KEY = 'middvp.best';
+const BEST_KEY = 'middvp.best.south';
 
 function start(data: RoadData) {
-  const road = new Road(data.north, data.spacing);
-  const south = new Road(data.south, data.spacing);
+  const { road, oncoming: south } = loadRoute(data);
   const stage = new Stage(document.getElementById('game')!);
   const { scene, camera } = stage;
 
@@ -72,7 +72,7 @@ function start(data: RoadData) {
   const sound = new Sound();
 
   let seed = Number(params.get('seed')) || 1000 + Math.floor(Math.random() * 9000);
-  let state: GameState = createGame(seed, [ME]);
+  let state: GameState = createGame(seed, [ME], road);
   let prev = { s: 0, d: 0 };
   let mode: Mode = 'title';
   let countdown = 0;
@@ -92,7 +92,7 @@ function start(data: RoadData) {
   let southS = 0;
 
   const reset = () => {
-    state = createGame(seed, [ME]);
+    state = createGame(seed, [ME], road);
     const car = state.cars[ME];
     prev = { s: car.s, d: car.d };
     camD = car.d;
@@ -129,6 +129,7 @@ function start(data: RoadData) {
     } else if (action === 'camera') cameraMode = (cameraMode + 1) % 3;
     else if (action === 'mute') sound.toggleMute();
   };
+  hud.onRestart = () => onAction('restart');
   const input = new Input(onAction);
   hud.showTitle();
   document.addEventListener('visibilitychange', () => {
@@ -175,7 +176,7 @@ function start(data: RoadData) {
         } catch {
           // private browsing: no saved best time
         }
-        hud.showFinish(car, Math.min(best, car.time), car.time < best);
+        hud.showFinish(car, 1, 1, Math.min(best, car.time), car.time < best);
       }
     }
   }

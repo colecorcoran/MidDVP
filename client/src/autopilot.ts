@@ -11,7 +11,7 @@ export function autopilot(state: GameState, car: CarState, road: Road): InputFra
     else {
       const free = [0, 1, 2].map(laneCenter).filter((x) => ahead.every((t) => Math.abs(t.d - x) > 2.2));
       free.sort((a, b) => Math.abs(a - car.d) - Math.abs(b - car.d));
-      target = free[0] ?? laneCenter(2) + 3.8;
+      target = free[0] ?? laneCenter(2) + 4.1;
     }
   }
   const steer = Math.max(-1, Math.min(1, (target - car.d) * 0.7 - car.latV * 0.08));

@@ -46,6 +46,7 @@ function chains() {
 const all = chains();
 const north = all.find((c) => c.pts.at(-1)[1] < c.pts[0][1]);
 const south = all.find((c) => c.pts.at(-1)[1] > c.pts[0][1]);
+// The player drives southbound; northbound is the oncoming side.
 if (!north || !south) throw new Error('Could not find both carriageways');
 console.log('northbound', Math.round(north.length), 'm, southbound', Math.round(south.length), 'm');
 
@@ -89,8 +90,8 @@ function carriageway(chain) {
   const lanes = smooth(pts.map((p) => Math.min(5, Math.max(3, p[2]))), 12);
   return pts.map((_, i) => ({ x: x[i], z: z[i], lanes: lanes[i] }));
 }
-const nb = carriageway(north);
-const sb = carriageway(south);
+const nb = carriageway(south); // the road being raced
+const sb = carriageway(north); // oncoming
 
 // ---------- elevation (public "terrarium" terrain tiles) ----------
 const ZOOM = 14;
@@ -295,24 +296,55 @@ for (const part of river) {
 const jById = new Map(junctions.elements.map((n) => [n.id, n]));
 const links = roads.elements.filter((w) => w.tags?.highway === 'motorway_link');
 const exits = [];
-north.nodes.forEach((id) => {
+south.nodes.forEach((id) => {
   const j = jById.get(id);
   if (!j) return;
   const link = links.find((w) => w.nodes[0] === id);
   const t = link?.tags ?? {};
-  const dest = t.destination ?? t['destination:street'] ?? t.name;
+  const street = t['destination:street'];
+  const dest = /Richmond/.test(street ?? '') ? street : (t.destination ?? street ?? t.name);
   if (!dest) return;
   const s = nearest(...project(j)).i * SPACING;
   if (exits.length && s - exits.at(-1).s < 150) return;
   exits.push({ s, ref: j.tags.ref ?? '', name: dest.split(';').slice(0, 2).join(' / ') });
 });
 
+// ---------- on-ramps, finish and start ----------
+const rampsOnto = (chain, way) => {
+  const index = new Set(chain.nodes);
+  return links
+    .filter((w) => index.has(w.nodes.at(-1)))
+    .map((w) => {
+      const g = project(w.geometry.at(-1));
+      let best = 0;
+      way.forEach((p, i) => {
+        if (dist([p.x, p.z], g) < dist([way[best].x, way[best].z], g)) best = i;
+      });
+      return best * SPACING;
+    })
+    .sort((a, b) => a - b);
+};
+const ramps = rampsOnto(south, nb);
+const oncomingRamps = rampsOnto(north, sb);
+const richmond = exits.find((e) => /Richmond/.test(e.name));
+if (!richmond) throw new Error('Richmond Street exit not found');
+// start just after the Highway 401 traffic has merged in
+const merge = ramps.filter((s) => s < 1300).at(-1) ?? 300;
+const startS = Math.round(merge + 120);
+const finishS = richmond.s;
+console.log('ramps', ramps.join(' '));
+console.log('start', startS, 'finish', finishS, richmond.name);
+
 const pack = (way) => way.flatMap((p) => [r1(p.x), r1(p.y), r1(p.z), Math.round(p.lanes * 100) / 100]);
 const out = {
   credit: 'Map data © OpenStreetMap contributors (ODbL). Terrain: AWS Terrain Tiles.',
   spacing: SPACING,
-  north: pack(nb),
-  south: pack(sb),
+  road: pack(nb),
+  oncoming: pack(sb),
+  startS,
+  finishS,
+  ramps,
+  oncomingRamps,
   terrain: { every: 4, offsets: OFFSETS, rows: terrain },
   bridges: merged,
   buildings,

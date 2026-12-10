@@ -1,8 +1,12 @@
 export interface RoadData {
   credit: string;
   spacing: number;
-  north: number[];
-  south: number[];
+  road: number[];
+  oncoming: number[];
+  startS: number;
+  finishS: number;
+  ramps: number[];
+  oncomingRamps: number[];
   terrain: { every: number; offsets: number[]; rows: number[][] };
   bridges: { s: number; angle: number; width: number; name: string; kind: 'viaduct' | 'rail' | 'road' }[];
   buildings: number[][];

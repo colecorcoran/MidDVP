@@ -1,21 +1,21 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { DT, Road, createGame, finishLine, step, trafficInRange, TRAFFIC_KINDS, PLAYER_WIDTH, type InputFrame } from '../src/index.ts';
+import { DT, createGame, loadRoute, step, trafficInRange, TRAFFIC_KINDS, PLAYER_WIDTH, type InputFrame } from '../src/index.ts';
 
 const data = JSON.parse(readFileSync(new URL('../../client/public/data/dvp.json', import.meta.url), 'utf8'));
-const road = new Road(data.north, data.spacing);
+const { road } = loadRoute(data);
 const gas: InputFrame = { throttle: 1, brake: 0, steer: 0, nitro: false };
 
 test('road is the real parkway', () => {
   assert.ok(road.length > 14000 && road.length < 16000);
-  // heading north overall: z decreases
-  assert.ok(road.frame(road.length).z < road.frame(0).z - 8000);
+  // heading south overall: z increases
+  assert.ok(road.frame(road.length).z > road.frame(0).z + 8000);
 });
 
 test('same inputs give the same state, and state survives JSON', () => {
-  const a = createGame(7, ['p1']);
-  let b = createGame(7, ['p1']);
+  const a = createGame(7, ['p1'], road);
+  let b = createGame(7, ['p1'], road);
   for (let i = 0; i < 1200; i++) {
     const input = { ...gas, steer: Math.sin(i / 50), nitro: i % 200 < 60 };
     step(a, { p1: input }, road);
@@ -39,7 +39,7 @@ test('side-by-side pairs leave a gap the player fits through', () => {
 });
 
 test('a bot can drive to the finish, splitting and boosting on the way', () => {
-  const state = createGame(11, ['p1']);
+  const state = createGame(11, ['p1'], road);
   const car = state.cars.p1;
   let target = car.d;
   for (let i = 0; i < 60 * 900 && !car.finished; i++) {
@@ -53,6 +53,6 @@ test('a bot can drive to the finish, splitting and boosting on the way', () => {
     assert.ok(Number.isFinite(car.s) && Number.isFinite(car.d));
   }
   console.log({ time: car.time.toFixed(0), splits: car.splits, hits: car.hits, score: Math.round(car.score) });
-  assert.ok(car.finished, `stopped at ${car.s} of ${finishLine(road)}`);
+  assert.ok(car.finished, `stopped at ${car.s} of ${road.finishS}`);
   assert.ok(car.splits > 5);
 });

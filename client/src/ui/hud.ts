@@ -1,5 +1,5 @@
 import './style.css';
-import { finishLine, type CarState, type Road } from '@middvp/shared';
+import { type CarState, type Road } from '@middvp/shared';
 import type { RoadData } from '../data.ts';
 
 const ARC = 'M 45 165 A 85 85 0 1 1 165 165';
@@ -20,7 +20,7 @@ export class Hud {
   ) {
     this.root.innerHTML = `
       <div id="drive" class="hidden">
-        <div id="top-left"><div class="label" id="clock">1:00 AM · DVP Northbound</div><div id="timer">0:00.0</div></div>
+        <div id="top-left"><div class="label" id="clock">1:00 AM · DVP Southbound</div><div id="timer">0:00.0</div></div>
         <div id="top-right"><div class="label">Score</div><div id="score">0</div><div id="splits"></div></div>
         <div id="progress"><div class="label" id="distance"></div><div id="bar"><div id="bar-fill"></div></div><div id="next"></div></div>
         <canvas id="map" width="150" height="230"></canvas>
@@ -42,11 +42,12 @@ export class Hud {
     this.arcLength = this.arc.getTotalLength();
     this.arc.style.strokeDasharray = `${this.arcLength}`;
 
-    const total = finishLine(road);
+    const total = road.finishS - road.startS;
     for (const exit of data.exits) {
+      if (exit.s < road.startS || exit.s > road.finishS) continue;
       const tick = document.createElement('div');
       tick.className = 'tick';
-      tick.style.left = `${Math.min(100, (exit.s / total) * 100)}%`;
+      tick.style.left = `${Math.min(100, ((exit.s - road.startS) / total) * 100)}%`;
       this.el.bar.appendChild(tick);
     }
     this.buildMap();
@@ -73,11 +74,20 @@ export class Hud {
     g.beginPath();
     pts.forEach(([x, z], i) => g[i ? 'lineTo' : 'moveTo'](...this.mapPoint(x, z)));
     g.stroke();
+    for (const [s, color] of [[this.road.startS, '#eef4ff'], [this.road.finishS, '#52d8ff']] as const) {
+      const p = this.road.toWorld(s, 0);
+      g.fillStyle = color;
+      g.beginPath();
+      g.arc(...this.mapPoint(p.x, p.z), 3.5, 0, Math.PI * 2);
+      g.fill();
+    }
   }
 
   update(car: CarState) {
     const el = this.el;
-    const total = finishLine(this.road);
+    const total = this.road.finishS;
+    const done = (car.s - this.road.startS) / (total - this.road.startS);
+    el.clock.textContent = `1:00 AM · DVP Southbound · ${this.section(car.s)}`;
     el.timer.textContent = formatTime(car.time);
     el.score.textContent = Math.round(car.score).toLocaleString('en-CA');
     el.splits.textContent = `${car.splits} SPLITS${car.combo > 1 ? ` · x${car.combo} CHAIN` : ''}`;
@@ -89,9 +99,9 @@ export class Hud {
     el.nitro.className = car.boosting ? 'boost' : ready ? 'ready' : '';
     el['nitro-label'].textContent = car.boosting ? 'Boost!' : ready ? 'Nitro ready · hold Shift' : 'Split lanes to fill nitro';
     el.splitting.classList.toggle('hidden', !car.splitting);
-    el['bar-fill'].style.transform = `scaleX(${Math.min(1, car.s / total)})`;
-    el.distance.textContent = `${Math.max(0, (total - car.s) / 1000).toFixed(1)} km to Hwy 401`;
-    const next = this.data.exits.find((e) => e.s > car.s);
+    el['bar-fill'].style.transform = `scaleX(${Math.max(0, Math.min(1, done))})`;
+    el.distance.textContent = `${Math.max(0, (total - car.s) / 1000).toFixed(1)} km to Richmond St`;
+    const next = this.data.exits.find((e) => e.s > car.s && e.s <= this.road.finishS);
     el.next.innerHTML = '';
     if (next) {
       const badge = document.createElement('b');
@@ -107,6 +117,20 @@ export class Hud {
     g.beginPath();
     g.arc(...this.mapPoint(p.x, p.z), 4.5, 0, Math.PI * 2);
     g.fill();
+  }
+
+  /** Name of the stretch the car is on. */
+  private section(s: number) {
+    const names: [string, RegExp][] = [
+      ['York Mills', /York Mills/], ['Lawrence', /Lawrence/], ['Eglinton', /Eglinton/], ['Don Mills', /Don Mills/],
+      ['Bayview & Bloor', /Bloor|Bayview/], ['Downtown', /Richmond/],
+    ];
+    for (const exit of this.data.exits) {
+      if (exit.s < s - 150) continue;
+      const match = names.find(([, pattern]) => pattern.test(exit.name));
+      if (match) return match[0];
+    }
+    return 'Downtown';
   }
 
   popup(big: string, small = '', style: '' | 'bad' | 'minor' = '') {
@@ -137,9 +161,9 @@ export class Hud {
     this.screen(`
       <h1>Mid<span>DVP</span></h1>
       <h2>Don Valley Parkway · 1 AM · pouring rain</h2>
-      <p>Race north to Highway 401. Squeeze between two cars side by side to split lanes, fill your nitro, then light it up.</p>
+      <p>Race south from the 401 to Richmond Street. Squeeze between two cars side by side to split lanes, fill your nitro, then light it up.</p>
       <div class="keys">
-        <kbd>W / ↑</kbd><span>Gas</span>
+        <kbd>W / ↑</kbd><span>Gas (pull off the shoulder)</span>
         <kbd>S / ↓</kbd><span>Brake</span>
         <kbd>A D / ← →</kbd><span>Steer</span>
         <kbd>Shift (hold)</kbd><span>Nitro</span>
@@ -157,18 +181,24 @@ export class Hud {
     this.screen(`<h1>Paused</h1><h2>Press P to keep driving · R to restart</h2>`);
   }
 
-  showFinish(car: CarState, best: number, record: boolean) {
+  onRestart = () => {};
+
+  showFinish(car: CarState, place: number, players: number, best: number, record: boolean) {
     const stat = (label: string, value: string) => `<div><span class="label">${label}</span>${value}</div>`;
     this.screen(`
-      <h1>Made it to<br><span>the 401</span></h1>
+      <h1>Richmond<br><span>Street</span></h1>
       <h2>${record ? 'New best time!' : `Best time ${formatTime(best)}`}</h2>
       <div class="stats">
+        ${stat('Position', `${place}/${players}`)}
         ${stat('Time', formatTime(car.time))}
-        ${stat('Score', Math.round(car.score).toLocaleString('en-CA'))}
         ${stat('Top speed', `${Math.round(car.topSpeed * 3.6)} km/h`)}
+        ${stat('Best chain', `x${car.bestChain}`)}
         ${stat('Lane splits', String(car.splits))}
-        ${stat('Bumps', String(car.hits))}
+        ${stat('Cash', `$${Math.round(car.cash).toLocaleString('en-CA')}`)}
       </div>
-      <div class="cta">PRESS R TO RUN IT AGAIN</div>`);
+      <button class="btn" id="again">RESTART</button>`);
+    const again = this.root.querySelector<HTMLButtonElement>('#again')!;
+    again.onclick = () => this.onRestart();
+    again.focus();
   }
 }
