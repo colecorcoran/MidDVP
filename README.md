@@ -1,57 +1,79 @@
 # MidDVP
 
-A browser arcade racer on the real Don Valley Parkway in Toronto, at 1 AM in pouring rain.
-Weave through traffic, split lanes to fill your nitro, and race north to Highway 401.
+A browser multiplayer arcade racer on the real Don Valley Parkway in Toronto, at 1 AM in pouring rain.
+Race southbound from Highway 401 to the Richmond Street exit, splitting lanes to fill your nitro.
 
-## Play it
+## Run it
 
 ```sh
-npm install
-npm run dev
+npm run build   # installs everything and builds the game
+npm start       # serves game + multiplayer on http://localhost:3001
 ```
 
-Then open the address it prints (usually http://localhost:5173).
+## Multiplayer on the same Wi-Fi (2–4 players)
+
+1. On the host laptop run `npm run build && npm start`.
+2. The terminal prints a line like `Same Wi-Fi players:  http://192.168.1.23:3001`.
+3. Everyone else opens that address. If macOS asks whether `node` may accept connections, click **Allow**.
+4. One person picks **Create Lobby** and reads out the 4-letter code; the others pick **Join with Code**.
+5. Everyone presses **Ready**, then the host presses **Start Race**.
+
+Some venue and school networks block devices from reaching each other. Use the online deployment or a phone hotspot there.
+
+## Deploy on Render
+
+`render.yaml` is included. On render.com choose **New → Blueprint**, connect this repository and deploy.
+Pushes to `main` redeploy automatically. Free services sleep when idle, so open the page a minute before you need it.
+
+## Controls
 
 | Key | Action |
 | --- | --- |
-| W / ↑ | Gas |
+| W / ↑ | Gas (also pulls you off the shoulder at the start) |
 | S / ↓ | Brake |
 | A D / ← → | Steer |
-| Space or Shift | Nitro (needs a quarter tank) |
-| C | Change camera |
-| R / P / M | Restart / pause / mute |
+| Shift (hold) | Nitro |
+| R | Reset your car into a clear lane |
+| V | Chase / first-person cockpit |
+| C | Hood camera |
+| , . | Radio station (MID FM, your MP3s, off) |
+| / | Skip track |
+| + − | Radio volume |
+| P / M / Q | Pause (solo) / mute / quality |
 
-A gamepad works too. Add `?demo` to the address to watch it drive itself.
+Gamepad: RT gas, LT brake, left stick steer, A nitro, Y view, bumpers radio, X skip.
 
-## Layout
+Your own MP3s: drag them onto the page or use **Add my MP3s**. They stay in your browser and are never uploaded.
+
+## How you earn nitro and cash
+
+- **Lane split**: pass between two vehicles side by side.
+- **Near miss**: pass one vehicle very closely.
+- **Chain**: several within 3 seconds raises the multiplier. The cash banks after 3 quiet seconds and is lost if you hit something.
+- **Slipstream**: sit behind a truck or bus.
+
+## Developing
+
+```sh
+npm install
+npm run server      # terminal 1: game server on :3001
+npm run dev         # terminal 2: live-reloading client (address is printed)
+npm test            # simulation and traffic tests
+npm run typecheck
+```
+
+Add `?demo` to the address to watch the car drive itself.
 
 | Folder | What is in it |
 | --- | --- |
 | `client/` | Vite + Three.js + TypeScript game |
-| `server/` | Node + Socket.IO placeholder (multiplayer is next) |
-| `shared/` | The simulation: road, car physics, traffic, splitting, nitro |
-| `tools/` | Scripts that build the road data from OpenStreetMap |
+| `server/` | Node + Socket.IO: serves the build, runs lobbies |
+| `shared/` | The simulation: road, car, scoring, traffic |
+| `tools/` | Builds the road data from OpenStreetMap |
 
-## Built for multiplayer
-
-- The simulation runs at a fixed 60 Hz in `shared/`, with no rendering code.
-- Each tick takes plain `InputFrame`s and updates a plain JSON `GameState`.
-- Traffic is a pure function of (seed, time), so every client sees the same cars without syncing them.
-
-## Commands
-
-```sh
-npm test            # simulation tests
-npm run typecheck
-npm run build       # production build in client/dist
-npm run server      # placeholder server on :3001
-```
-
-Rebuild the road data (already committed, so this is optional):
-
-```sh
-cd tools && npm install && npm run fetch && npm run build
-```
+Each player's own car is simulated in their browser and relayed by the server. Traffic is simulated from a
+shared seed in fixed ticks, so every player sees the same cars without them being sent. Player cars do not
+collide with each other.
 
 ## Credits
 

@@ -117,5 +117,6 @@ body { font-family: "Avenir Next Condensed", "Roboto Condensed", "Arial Narrow",
 .btn.hidden { display: none; }
 .nametag { position: fixed; left: 0; top: 0; z-index: 1; pointer-events: none; font-size: 14px; padding: 2px 8px; background: rgba(5, 9, 20, 0.8); border-bottom: 3px solid; white-space: nowrap; }
 #pos { font-size: 28px; font-weight: 700; font-style: italic; color: var(--cyan); }
-.standings { margin: -14px 0 18px; font-size: 18px; border-collapse: collapse; }
+.standings { align-self: flex-start; margin: -14px 0 18px; font-size: 18px; border-collapse: collapse; }
+.screen:not(#menu) h1 { font-size: clamp(48px, min(9vw, 13vh), 124px); }
 .standings td { padding: 3px 18px 3px 0; }
