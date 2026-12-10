@@ -153,7 +153,11 @@ export class Menu {
       if (input.value.trim().length === 4) this.actions.joinLobby(input.value.trim().toUpperCase());
       else this.message('Codes are four letters.');
     };
-    input.onkeydown = (e) => e.key === 'Enter' && go();
+    input.oninput = () => (input.value = input.value.toUpperCase());
+    // braces matter: returning false from onkeydown would cancel the keystroke
+    input.onkeydown = (e) => {
+      if (e.key === 'Enter') go();
+    };
     input.focus();
   }
 
@@ -220,9 +224,12 @@ export class Menu {
 
   private key(e: KeyboardEvent) {
     if (!this.visible) return;
-    const typing = document.activeElement instanceof HTMLInputElement;
-    if (e.key === 'ArrowDown' || (e.key === 'ArrowRight' && !typing)) this.move(1);
-    else if (e.key === 'ArrowUp' || (e.key === 'ArrowLeft' && !typing)) this.move(-1);
+    const el = document.activeElement;
+    // text boxes keep every key to themselves
+    if (el instanceof HTMLTextAreaElement || (el instanceof HTMLInputElement && el.type !== 'range')) return;
+    const slider = el instanceof HTMLInputElement;
+    if (e.key === 'ArrowDown' || (e.key === 'ArrowRight' && !slider)) this.move(1);
+    else if (e.key === 'ArrowUp' || (e.key === 'ArrowLeft' && !slider)) this.move(-1);
     else if (e.key === 'Escape' && this.back) {
       e.stopImmediatePropagation(); // the game must not also react to this press
       this.back();
