@@ -96,3 +96,10 @@ body { font-family: "Avenir Next Condensed", "Roboto Condensed", "Arial Narrow",
 .btn.small { font-size: 16px; padding: 9px 18px; }
 .message { min-height: 22px; margin-top: 10px; color: var(--amber); font-size: 16px; }
 .code { font: 700 44px/1 "Avenir Next Condensed", monospace; letter-spacing: 0.4em; width: 260px; text-align: center; text-transform: uppercase; background: rgba(5, 10, 24, 0.8); color: var(--ink); border: 1px solid var(--cyan); padding: 10px; margin-bottom: 14px; }
+
+#radio { position: fixed; z-index: 4; left: 50%; bottom: 88px; transform: translateX(-50%); display: flex; gap: 14px; align-items: baseline; white-space: nowrap; max-width: 80vw; overflow: hidden; padding: 8px 20px; background: rgba(6, 9, 18, 0.88); border: 1px solid rgba(255, 171, 69, 0.55); border-radius: 6px; font-size: 17px; pointer-events: none; }
+#radio b { color: var(--amber); letter-spacing: 0.2em; }
+#menu-extra { margin-top: 14px; max-width: 520px; }
+.radiobar { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; font-size: 15px; }
+.radiobar .now { color: var(--cyan); min-width: 100%; }
+.radiobar .btn { font-size: 14px; padding: 7px 12px; }

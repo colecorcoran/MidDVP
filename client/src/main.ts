@@ -13,6 +13,7 @@ import {
   type RoadFrame,
 } from '@middvp/shared';
 import { Sound } from './audio.ts';
+import { Radio } from './radio.ts';
 import { autopilot } from './autopilot.ts';
 import { loadRoadData, type RoadData } from './data.ts';
 import { Input, type Action } from './input.ts';
@@ -74,6 +75,13 @@ function start(data: RoadData) {
   const sound = new Sound();
   const settings = loadSettings();
   const cockpit = new Cockpit();
+  const radio = new Radio();
+  const wake = () => {
+    sound.start();
+    radio.start(sound.context);
+  };
+  window.addEventListener('pointerdown', wake);
+  window.addEventListener('keydown', wake);
   let low = settings.quality === 'low';
   stage.setQuality(low);
   sound.volume = settings.volume;
@@ -145,6 +153,11 @@ function start(data: RoadData) {
     } else if (action === 'camera') cameraMode = cameraMode === 2 ? 0 : 2;
     else if (action === 'view') cameraMode = cameraMode === 1 ? 0 : 1;
     else if (action === 'mute') sound.toggleMute();
+    else if (action === 'prev') radio.change(-1);
+    else if (action === 'next') radio.change(1);
+    else if (action === 'skip') radio.skip();
+    else if (action === 'louder') radio.adjust(0.1);
+    else if (action === 'quieter') radio.adjust(-0.1);
   };
   hud.onRestart = () => onAction('restart');
   const input = new Input(onAction);
@@ -164,6 +177,26 @@ function start(data: RoadData) {
     },
     data.credit,
   );
+  // radio picker, shown under the menu and the lobby
+  menu.extra.innerHTML = `<div class="radiobar"><span class="now"></span>
+    <button class="btn" data-r="prev">◀ STATION</button><button class="btn" data-r="next">STATION ▶</button>
+    <button class="btn" data-r="skip">SKIP</button><button class="btn" data-r="add">ADD MY MP3s</button>
+    <input type="file" accept="audio/*" multiple hidden /></div>`;
+  const picker = menu.extra.querySelector('input')!;
+  picker.onchange = () => picker.files && void radio.add(picker.files);
+  for (const button of menu.extra.querySelectorAll<HTMLElement>('[data-r]')) {
+    button.onclick = () => {
+      wake();
+      const act = button.dataset.r;
+      if (act === 'add') picker.click();
+      else if (act === 'skip') radio.skip();
+      else radio.change(act === 'next' ? 1 : -1);
+    };
+  }
+  radio.onChange = () => {
+    menu.extra.querySelector('.now')!.textContent = `📻 ${radio.status} · ${radio.trackCount} USB tracks, kept on this computer`;
+  };
+  radio.onChange();
   hud.hide();
   // lift the loading screen once the first frame is up
   requestAnimationFrame(() => requestAnimationFrame(() => document.getElementById('loading')?.remove()));
@@ -459,6 +492,7 @@ function start(data: RoadData) {
     cockpit.show(inside);
     if (inside) cockpit.draw(dt, car.speed, steerVisual, car.boost);
 
+    radio.update(dt, car.boost, car.crashTimer > 0, sound.isMuted);
     sound.update(car.speed, throttleNow, car.boosting, driving);
     if (mode !== 'title') hud.update(car);
     stage.render(renderTime, boostBlend, car.speed / MAX_SPEED, hitFlash, mode === 'paused' || title ? 0 : Math.min(1, fx));

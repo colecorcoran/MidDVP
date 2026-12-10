@@ -15,6 +15,10 @@ export class Sound {
     return this.ctx;
   }
 
+  get isMuted() {
+    return this.muted;
+  }
+
   setVolume(volume: number) {
     this.volume = volume;
     if (this.ctx) this.master.gain.value = this.muted ? 0 : volume;
