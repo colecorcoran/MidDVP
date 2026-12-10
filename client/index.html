@@ -3,10 +3,35 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>MidDVP</title>
+    <title>MidDVP — Race the real Don Valley Parkway at night</title>
+    <meta name="description" content="A browser multiplayer arcade racer on the real Don Valley Parkway in Toronto at 1 AM in the rain. Split lanes through traffic to charge your nitro, chain combos, and race up to 4 friends from the 401 to downtown. Built with Three.js + real OpenStreetMap data." />
+    <meta property="og:type" content="website" />
+    <meta property="og:title" content="MidDVP — Race the real Don Valley Parkway at night" />
+    <meta property="og:description" content="A browser multiplayer arcade racer on the real Don Valley Parkway in Toronto at 1 AM in the rain. Split lanes through traffic to charge your nitro, chain combos, and race up to 4 friends from the 401 to downtown. Built with Three.js + real OpenStreetMap data." />
     <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='6' fill='%230a5c36'/><text x='16' y='21' font-size='12' font-family='Arial' font-weight='bold' fill='white' text-anchor='middle'>DVP</text></svg>" />
+    <style>
+      #loading { position: fixed; inset: 0; z-index: 10; display: flex; flex-direction: column; justify-content: center; padding: 0 7vw; color: #eef4ff; background: radial-gradient(ellipse at 75% 70%, #2a1a3a, #070a14 60%, #04050a); font-family: "Avenir Next Condensed", "Roboto Condensed", "Arial Narrow", system-ui, sans-serif; }
+      #loading h1 { margin: 0; font-size: clamp(64px, 11vw, 140px); font-style: italic; font-weight: 800; line-height: 0.95; }
+      #loading h1 span { color: #ffab45; text-shadow: 0 0 40px rgba(255, 150, 40, 0.65); }
+      #loading p { margin: 14px 0 0; font-size: 20px; }
+      #loading ul { margin: 14px 0 28px; padding-left: 18px; line-height: 1.7; color: #bfc9de; }
+      #loading .status { color: #52d8ff; letter-spacing: 0.25em; text-transform: uppercase; font-size: 14px; }
+      #loading .bar { width: 260px; height: 3px; margin-top: 10px; background: linear-gradient(90deg, transparent, #52d8ff, transparent) no-repeat; background-size: 40% 100%; animation: load 1.1s linear infinite; }
+      @keyframes load { from { background-position: -70% 0; } to { background-position: 170% 0; } }
+    </style>
   </head>
   <body>
+    <div id="loading">
+      <h1>Mid<span>DVP</span></h1>
+      <p>Race the real Don Valley Parkway at night, from the 401 to downtown.</p>
+      <ul>
+        <li>Real DVP map from OpenStreetMap</li>
+        <li>Split lanes to fill your nitro</li>
+        <li>2–4 player lobbies</li>
+      </ul>
+      <div class="status">Loading the parkway…</div>
+      <div class="bar"></div>
+    </div>
     <div id="game"></div>
     <div id="hud"></div>
     <script type="module" src="/src/main.ts"></script>

@@ -165,6 +165,8 @@ function start(data: RoadData) {
     data.credit,
   );
   hud.hide();
+  // lift the loading screen once the first frame is up
+  requestAnimationFrame(() => requestAnimationFrame(() => document.getElementById('loading')?.remove()));
   document.addEventListener('visibilitychange', () => {
     if (document.hidden && mode === 'racing') onAction('pause');
   });
@@ -524,5 +526,6 @@ loadRoadData()
   .then(start)
   .catch((error) => {
     console.error(error);
-    document.getElementById('hud')!.textContent = `MidDVP could not start: ${error.message}`;
+    const note = document.querySelector('#loading .status') ?? document.getElementById('hud')!;
+    note.textContent = `MidDVP could not start: ${error.message}`;
   });
