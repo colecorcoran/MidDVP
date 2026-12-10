@@ -156,6 +156,26 @@ sb.forEach((p, i) => {
   const n = nearest(p.x, p.z);
   p.y = n.d < 60 ? nb[n.i].y : sbRaw[i] - base;
 });
+// Keep the southbound lanes clear of the northbound ones (the game's lanes are a bit wide).
+const MIN_GAP = 16;
+const push = sb.map((p) => {
+  const n = nearest(p.x, p.z);
+  if (n.d > 45) return [0, 0];
+  const a = nb[Math.max(0, n.i - 1)];
+  const b = nb[Math.min(nb.length - 1, n.i + 1)];
+  const len = Math.hypot(b.x - a.x, b.z - a.z);
+  const rx = -(b.z - a.z) / len;
+  const rz = (b.x - a.x) / len;
+  const off = (p.x - nb[n.i].x) * rx + (p.z - nb[n.i].z) * rz;
+  const k = off > -MIN_GAP ? -MIN_GAP - off : 0;
+  return [rx * k, rz * k];
+});
+const pushX = smooth(push.map((v) => v[0]), 8);
+const pushZ = smooth(push.map((v) => v[1]), 8);
+sb.forEach((p, i) => {
+  p.x += pushX[i];
+  p.z += pushZ[i];
+});
 const sbYs = smooth(sb.map((p) => p.y), 6);
 sb.forEach((p, i) => (p.y = sbYs[i]));
 
@@ -170,10 +190,14 @@ for (let i = 0; i < nb.length; i += 4) {
   const rz = (b.x - a.x) / len;
   const row = [];
   for (const o of OFFSETS) {
-    const h = (await elevation([nb[i].x + rx * o, nb[i].z + rz * o])) - base - nb[i].y;
-    // keep the verge next to the asphalt level so the ground never covers the lanes
-    const limit = Math.max(0, Math.abs(o) - 28) * 0.6;
-    row.push(r1(Math.max(-limit, Math.min(limit, h))));
+    const x = nb[i].x + rx * o;
+    const z = nb[i].z + rz * o;
+    const near = nearest(x, z);
+    const road = near.i < 0 ? nb[i] : nb[near.i];
+    // flat verge beside both carriageways, then the real valley walls
+    const limit = Math.max(0, Math.min(near.d, 400) - (o < 0 ? 55 : 30)) * 0.55;
+    const h = (await elevation([x, z])) - base;
+    row.push(r1(Math.max(road.y - limit, Math.min(road.y + limit, h)) - nb[i].y));
   }
   terrain.push(row);
 }
@@ -243,7 +267,7 @@ for (const w of buildingsRaw.elements) {
   const b = w.bounds;
   const [x, z] = project({ lat: (b.minlat + b.maxlat) / 2, lon: (b.minlon + b.maxlon) / 2 });
   const n = nearest(x, z);
-  if (n.i < 0 || n.d < 45) continue;
+  if (n.i < 0 || n.d < 55) continue;
   const w1 = (w.bounds.maxlon - w.bounds.minlon) * MLON;
   const d1 = (w.bounds.maxlat - w.bounds.minlat) * MLAT;
   if (w1 * d1 < 120) continue;

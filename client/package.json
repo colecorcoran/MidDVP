@@ -1,0 +1,14 @@
+{
+  "name": "@middvp/client",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview"
+  },
+  "dependencies": {
+    "@middvp/shared": "*",
+    "three": "^0.187.0"
+  }
+}

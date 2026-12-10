@@ -1,0 +1,12 @@
+{
+  "name": "@middvp/server",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "start": "tsx src/index.ts"
+  },
+  "dependencies": {
+    "@middvp/shared": "*",
+    "socket.io": "^4.8.4"
+  }
+}
