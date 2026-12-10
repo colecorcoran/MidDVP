@@ -48,7 +48,7 @@ export class Input {
   poll() {
     const pad = this.pad();
     if (!pad) return;
-    const map: [number, Action][] = [[9, 'start'], [8, 'pause'], [3, 'view'], [4, 'next'], [2, 'skip']];
+    const map: [number, Action][] = [[9, 'pause'], [8, 'pause'], [3, 'view'], [4, 'next'], [2, 'skip']];
     for (const [i, action] of map) {
       if (pad.buttons[i]?.pressed && !this.padWas[i]) this.onAction(action);
       this.padWas[i] = !!pad.buttons[i]?.pressed;

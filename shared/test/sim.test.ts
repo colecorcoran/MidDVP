@@ -76,7 +76,7 @@ test('nitro: half a tank at the start, and holding it is much faster', () => {
   };
   const without = run(false);
   const with_ = run(true);
-  assert.ok(with_.speed > without.speed + 20, `${with_.speed} vs ${without.speed}`);
+  assert.ok(with_.speed > without.speed + 15, `${with_.speed} vs ${without.speed}`);
   assert.ok(with_.nitro < 0.1 && without.nitro === 0.5);
 });
 

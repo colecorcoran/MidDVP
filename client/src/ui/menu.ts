@@ -21,6 +21,8 @@ export class Menu {
   readonly extra = document.createElement('div');
   private readonly body = document.createElement('div');
   private back: (() => void) | null = null;
+  /** Where "Back" returns to: the main menu, or the pause menu during a race. */
+  private home: () => void = () => this.main();
   private padWas: boolean[] = [];
 
   constructor(
@@ -45,7 +47,7 @@ export class Menu {
       over = next;
     });
     this.root.addEventListener('click', (e) => button(e) && actions.sound('click'));
-    window.addEventListener('keydown', (e) => this.key(e));
+    window.addEventListener('keydown', (e) => this.key(e), true); // before the game's own keys
     this.main();
   }
 
@@ -69,7 +71,40 @@ export class Menu {
     return this.body;
   }
 
+  pause(handlers: { resume(): void; restart: (() => void) | null; mainMenu(): void }, online: boolean) {
+    this.root.classList.add('paused');
+    this.home = () => this.pause(handlers, online);
+    this.page(
+      `<h1>Paused</h1>
+      <h2>${online ? 'The others are still racing' : 'Midnight DVP'}</h2>
+      <div class="buttons">
+        <button class="btn" data-act="resume">RESUME</button>
+        ${handlers.restart ? `<button class="btn" data-act="restart">${online ? 'RESTART (ALL TO LOBBY)' : 'RESTART RACE'}</button>` : ''}
+        <button class="btn" data-act="settings">SETTINGS</button>
+        <button class="btn" data-act="menu">MAIN MENU</button>
+      </div>`,
+      {
+        resume: handlers.resume,
+        restart: () => handlers.restart?.(),
+        settings: () => this.settingsPage(),
+        menu: handlers.mainMenu,
+      },
+      handlers.resume,
+    );
+  }
+
+  /** Close the pause menu, if it is open. */
+  unpause() {
+    if (!this.root.classList.contains('paused')) return;
+    this.root.classList.remove('paused');
+    this.home = () => this.main();
+    this.back = null;
+    this.show(false);
+    (document.activeElement as HTMLElement | null)?.blur();
+  }
+
   main(message = '') {
+    this.unpause();
     this.page(
       `${BRAND}
       <p class="tagline">Race the real Don Valley Parkway at night, from the 401 to downtown.</p>
@@ -141,9 +176,9 @@ export class Menu {
       {
         quality: change('quality', () => (s.quality = s.quality === 'high' ? 'low' : 'high')),
         camera: change('camera', () => (s.camera = ((s.camera + 1) % 3) as Settings['camera'])),
-        back: () => this.main(),
+        back: () => this.home(),
       },
-      () => this.main(),
+      () => this.home(),
     );
     const slider = body.querySelector<HTMLInputElement>('input[type=range]')!;
     slider.oninput = () => {
@@ -160,7 +195,7 @@ export class Menu {
     const rows = [
       ['W / ↑', 'Gas (also pulls you off the shoulder)'], ['S / ↓', 'Brake'], ['A D / ← →', 'Steer'],
       ['Shift (hold)', 'Nitro'], ['R', 'Reset your car'], ['V', 'Chase / first-person cockpit'], ['C', 'Hood camera'],
-      [', .', 'Radio station'], ['/', 'Skip USB track'], ['+ −', 'Radio volume'], ['P · M · Q', 'Pause · mute · quality'],
+      [', .', 'Radio station'], ['/', 'Skip USB track'], ['+ −', 'Radio volume'], ['Esc or P', 'Pause menu'], ['M · Q', 'Mute · quality'],
       ['Gamepad', 'RT gas · LT brake · A / RB nitro · Y view · LB radio'],
     ];
     this.page(
@@ -188,8 +223,10 @@ export class Menu {
     const typing = document.activeElement instanceof HTMLInputElement;
     if (e.key === 'ArrowDown' || (e.key === 'ArrowRight' && !typing)) this.move(1);
     else if (e.key === 'ArrowUp' || (e.key === 'ArrowLeft' && !typing)) this.move(-1);
-    else if (e.key === 'Escape') this.back?.();
-    else return;
+    else if (e.key === 'Escape' && this.back) {
+      e.stopImmediatePropagation(); // the game must not also react to this press
+      this.back();
+    } else return;
     e.preventDefault();
   }
 

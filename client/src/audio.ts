@@ -142,7 +142,7 @@ export class Sound {
     if (!this.ctx) return;
     const t = this.ctx.currentTime;
     const set = (param: AudioParam, value: number, smooth = 0.08) => param.setTargetAtTime(value, t, smooth);
-    const gears = [0, 16, 30, 45, 61, 78, 120];
+    const gears = [0, 11, 21, 32, 44, 56, 90];
     let gear = 0;
     while (speed > gears[gear + 1]) gear++;
     const rev = (speed - gears[gear]) / (gears[gear + 1] - gears[gear]);
@@ -150,7 +150,7 @@ export class Sound {
     [1, 0.5, 2.01].forEach((m, i) => set(this.engine[i].frequency, freq * m, 0.05));
     set(this.engineFilter.frequency, 260 + throttle * 700 + speed * 6);
     set(this.engineGain.gain, active ? 0.07 + throttle * 0.05 : 0, 0.1);
-    const fast = Math.min(1, speed / 106);
+    const fast = Math.min(1, speed / 78);
     set(this.loops.road.gain, active ? fast * 0.22 : 0, 0.15);
     set(this.loops.wind.gain, active ? fast * fast * 0.55 : 0, 0.2);
     const boost = active && boosting;

@@ -122,6 +122,7 @@ function start(data: RoadData) {
   let raceAt = 0;
   let mySlot = 0;
   const reset = () => {
+    menuTime = 0; // the title fly-by's traffic starts afresh, with nothing to catch up on
     state = createGame(seed, [ME], road, mySlot);
     traffic = new TrafficSim(road, seed);
     oncomingTraffic = new TrafficSim(south, seed + 77);
@@ -135,6 +136,8 @@ function start(data: RoadData) {
   const begin = () => {
     if (!online.active) mySlot = 0;
     sound.start();
+    pauseOpen = false;
+    menu.unpause();
     menu.show(false);
     (document.activeElement as HTMLElement | null)?.blur();
     reset();
@@ -145,22 +148,57 @@ function start(data: RoadData) {
     sound.countdown();
   };
 
+  let pauseOpen = false;
+  let resumeMode: Mode = 'racing';
+
+  /** Solo play stops; online the race carries on without our input. */
+  function openPause() {
+    pauseOpen = true;
+    if (!online.active) {
+      resumeMode = mode;
+      mode = 'paused';
+    }
+    const restart = online.active
+      ? online.isHost ? () => online.again() : null
+      : () => {
+          resume();
+          seed++;
+          begin();
+        };
+    menu.pause({ resume, restart, mainMenu: toMenu }, online.active);
+  }
+
+  function resume() {
+    pauseOpen = false;
+    if (mode === 'paused') mode = resumeMode;
+    menu.unpause();
+    input.read(); // forget keys tapped while paused
+  }
+
+  /** Abandon the race (and any lobby) and go back to the title screen. */
+  function toMenu() {
+    pauseOpen = false;
+    menu.unpause();
+    online.leave();
+    mode = 'title';
+    mySlot = 0;
+    player.setColor(0xc8141c);
+    hud.countdown('');
+    hud.hide();
+    reset();
+    menu.main();
+  }
+
   const onAction = (action: Action) => {
-    if (action === 'start' && mode === 'finished' && !online.active) begin();
-    else if (action === 'restart' && mode === 'finished') {
+    if (action === 'restart' && mode === 'finished') {
       if (online.active) online.again();
       else {
         seed++;
         begin();
       }
-    } else if (action === 'pause' && !online.active) {
-      if (mode === 'racing') {
-        mode = 'paused';
-        hud.showPause();
-      } else if (mode === 'paused') {
-        mode = 'racing';
-        hud.showDrive();
-      }
+    } else if (action === 'pause') {
+      if (pauseOpen) resume();
+      else if (mode === 'racing' || mode === 'countdown') openPause();
     } else if (action === 'quality') {
       low = !low;
       stage.setQuality(low);
@@ -177,6 +215,7 @@ function start(data: RoadData) {
     else if (action === 'quieter') radio.adjust(-0.1);
   };
   hud.onRestart = () => onAction('restart');
+  hud.onMenu = () => toMenu();
   const input = new Input(onAction);
   const menu = new Menu(
     settings,
@@ -212,6 +251,9 @@ function start(data: RoadData) {
       hud.standings(list, place, online.isHost);
     },
     stop: () => {
+      pauseOpen = false;
+      menu.unpause();
+      hud.countdown('');
       mode = 'title';
       mySlot = 0;
       player.setColor(0xc8141c);
@@ -251,7 +293,7 @@ function start(data: RoadData) {
   function tick() {
     const car = state.cars[ME];
     prev = { s: car.s, d: car.d };
-    const frameInput = demo ? autopilot(state, car, road, traffic) : input.read();
+    const frameInput = pauseOpen ? { throttle: 0, brake: 0, steer: 0, nitro: false, reset: false } : demo ? autopilot(state, car, road, traffic) : input.read();
     throttleNow = frameInput.throttle;
     if (frameInput.nitro && !nitroWas && car.nitro <= 0 && !car.finished) {
       sound.empty();
@@ -306,6 +348,8 @@ function start(data: RoadData) {
         shake = Math.max(shake, 0.35);
       } else if (e.type === 'finish') {
         mode = 'finished';
+        pauseOpen = false;
+        menu.unpause();
         sound.fanfare();
         let best = Infinity;
         try {
@@ -597,6 +641,7 @@ function start(data: RoadData) {
     last = now;
     input.poll();
     menu.poll();
+    if (mode === 'finished') hud.poll();
 
     if (mode === 'countdown') {
       const before = Math.ceil(countdown);

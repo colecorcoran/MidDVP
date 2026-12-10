@@ -10,8 +10,9 @@ export const SHOULDER_R = 2.0;
 export const PLAYER_LENGTH = 4.4;
 export const PLAYER_WIDTH = 1.56; // collision width, a bit forgiving
 
-export const MAX_SPEED = 78; // m/s, about 280 km/h
-export const BOOST_SPEED = 106; // m/s, about 380 km/h
+export const CRUISE_SPEED = 44.4; // m/s, about 160 km/h: quick up to here, gentle after
+export const MAX_SPEED = 55.6; // m/s, about 200 km/h
+export const BOOST_SPEED = 78; // m/s, about 280 km/h
 /** A full tank lasts this long when held. */
 export const NITRO_SECONDS = 7;
 

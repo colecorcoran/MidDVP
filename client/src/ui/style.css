@@ -132,3 +132,6 @@ body { font-family: "Avenir Next Condensed", "Roboto Condensed", "Arial Narrow",
   72% { opacity: 1; }
   100% { opacity: 0; transform: translateY(-30px); }
 }
+
+#menu.paused { background: rgba(3, 5, 12, 0.6); backdrop-filter: blur(7px); -webkit-backdrop-filter: blur(7px); }
+#menu.paused h1 { margin-bottom: 6px; }

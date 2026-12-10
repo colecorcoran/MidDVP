@@ -73,9 +73,9 @@ export class Cockpit {
     g.stroke();
 
     const r = Math.min(h * 0.082, w * 0.05);
-    const rpm = ((speed % 17) / 17) * 0.55 + Math.min(1, speed / 106) * 0.45;
+    const rpm = ((speed % 17) / 17) * 0.55 + Math.min(1, speed / 78) * 0.45;
     this.gauge(w * 0.33 - r * 1.15, h * 0.745, r, rpm, '#ffab45', (rpm * 8).toFixed(1), 'x1000 rpm');
-    this.gauge(w * 0.33 + r * 1.15, h * 0.745, r, speed / 106, '#52d8ff', String(Math.round(speed * 3.6)), 'km/h');
+    this.gauge(w * 0.33 + r * 1.15, h * 0.745, r, speed / 78, '#52d8ff', String(Math.round(speed * 3.6)), 'km/h');
     this.wheel(w * 0.33, h * 1.11, h * 0.27, steer);
   }
 

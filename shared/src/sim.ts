@@ -1,6 +1,7 @@
 // The whole game rules: state + inputs + road + traffic -> next state. No rendering.
 import {
   BOOST_SPEED,
+  CRUISE_SPEED,
   DT,
   LEFT_EDGE,
   MAX_SPEED,
@@ -114,10 +115,12 @@ function stepCar(state: GameState, car: CarState, input: InputFrame, road: Road,
   car.boost = clamp(car.boost + (car.boosting ? DT / 0.6 : -DT / 0.35), 0, 1);
 
   // --- speed ---
-  const k = car.speed / MAX_SPEED;
-  let accel = input.throttle * 17 * Math.max(0, 1 - k * k * 0.9) - (1 - input.throttle) * (2 + 3 * k);
-  if (car.speed > MAX_SPEED) accel = Math.min(accel, -9) * (1 - car.boost);
-  if (car.speed < BOOST_SPEED) accel += car.boost * 26;
+  // quick up to cruising pace, gentle to the top, and a very slow coast so speed is easy to hold
+  const pull = car.speed < CRUISE_SPEED ? 15 : 3;
+  let accel = input.throttle * (car.speed < MAX_SPEED ? pull : 0) - (1 - input.throttle) * (0.7 + car.speed * 0.008);
+  // above the normal limit (after nitro) ease back down smoothly
+  if (car.speed > MAX_SPEED) accel = -7 * (1 - car.boost);
+  if (car.speed < BOOST_SPEED) accel += car.boost * 22;
   accel -= input.brake * 38;
   car.speed = clamp(car.speed + accel * DT, 0, BOOST_SPEED);
 
@@ -125,13 +128,14 @@ function stepCar(state: GameState, car: CarState, input: InputFrame, road: Road,
 
   // --- steering (wet road: a touch of lag, more grip the faster you go) ---
   const grip = Math.min(1, car.speed / 14);
-  let wantLat = input.steer * (5.5 + Math.min(car.speed, 105) * 0.07) * grip;
+  // less sideways travel the faster you go, so weaving stays precise
+  let wantLat = input.steer * (8.2 - car.speed * 0.04) * grip;
   const gap = findGap(nearby, car);
   if (gap !== null && Math.abs(input.steer) < 0.35 && car.speed > 30) {
     const help = 2.2 + car.speed * 0.025;
     wantLat += clamp((gap - car.d) * (3 + car.speed * 0.03), -help, help);
   }
-  car.latV += (wantLat - car.latV) * (1 - Math.exp(-(9 + car.speed * 0.06) * DT));
+  car.latV += (wantLat - car.latV) * (1 - Math.exp(-8.5 * DT));
 
   road.frame(car.s, frame);
   const along = Math.sqrt(Math.max(0, car.speed * car.speed - car.latV * car.latV));

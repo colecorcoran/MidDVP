@@ -39,7 +39,8 @@ Pushes to `main` redeploy automatically. Free services sleep when idle, so open 
 | , . | Radio station (MID FM, your MP3s, off) |
 | / | Skip track |
 | + − | Radio volume |
-| P / M / Q | Pause (solo) / mute / quality |
+| Esc / P | Pause menu: resume, restart, settings, main menu (online, the race carries on) |
+| M / Q | Mute / quality |
 
 Gamepad: RT gas, LT brake, left stick steer, A or RB nitro, Y view, LB radio, X skip.
 

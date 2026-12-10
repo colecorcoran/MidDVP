@@ -1,3 +1,4 @@
+import { BOOST_SPEED } from '@middvp/shared';
 import './style.css';
 import { chainMultiplier, type CarState, type Road } from '@middvp/shared';
 import type { RoadData } from '../data.ts';
@@ -94,7 +95,7 @@ export class Hud {
     el.chain.textContent = car.chain ? `+${money(car.chainCash)} · x${chainMultiplier(car.chain)}` : '';
     el.splits.textContent = `${car.splits} SPLITS`;
     el.speed.textContent = String(Math.round(car.speed * 3.6));
-    this.arc.style.strokeDashoffset = `${this.arcLength * (1 - Math.min(1, car.speed / 106))}`;
+    this.arc.style.strokeDashoffset = `${this.arcLength * (1 - Math.min(1, car.speed / BOOST_SPEED))}`;
     this.arc.style.stroke = car.boosting ? '#e9fbff' : car.speed > 66 ? '#ffab45' : '#52d8ff';
     el['nitro-fill'].style.transform = `scaleX(${car.nitro})`;
     const ready = !car.boosting && car.nitro >= 0.05;
@@ -192,6 +193,24 @@ export class Hud {
   }
 
   onRestart = () => {};
+  onMenu = () => {};
+  private padWas: boolean[] = [];
+
+  /** Gamepad on the results screen: d-pad moves between buttons, A presses. */
+  poll() {
+    const buttons = [...this.root.querySelectorAll<HTMLButtonElement>('#screen button:not(:disabled)')];
+    const pad = navigator.getGamepads?.().find((p) => p?.connected);
+    if (!pad || !buttons.length) return;
+    [0, 14, 15].forEach((i) => {
+      const now = !!pad.buttons[i]?.pressed;
+      if (now && !this.padWas[i]) {
+        const at = buttons.indexOf(document.activeElement as HTMLButtonElement);
+        if (i === 0) buttons[at]?.click();
+        else buttons[(at + 1) % buttons.length].focus();
+      }
+      this.padWas[i] = now;
+    });
+  }
 
   /** Multiplayer finishing order, updated as people arrive. */
   standings(list: { name: string; time: number | null; cash: number }[], place: number, host: boolean) {
@@ -226,9 +245,10 @@ export class Hud {
         ${stat('Cash', money(car.cash))}
       </div>
       <table class="standings"></table>
-      <button class="btn" id="again">RESTART</button>`);
+      <div class="group"><button class="btn" id="again">RESTART</button><button class="btn" id="tomenu">MAIN MENU</button></div>`);
     const again = this.root.querySelector<HTMLButtonElement>('#again')!;
     again.onclick = () => this.onRestart();
+    this.root.querySelector<HTMLButtonElement>('#tomenu')!.onclick = () => this.onMenu();
     again.focus();
   }
 }
