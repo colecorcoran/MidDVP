@@ -12,7 +12,7 @@ export interface MenuActions {
 const CAMERAS = ['Chase', 'Cockpit', 'Hood'];
 
 export const BRAND = `
-  <h1>Mid<span>DVP</span></h1>
+  <h1>MIDNIGHT <span>DVP</span></h1>
   <h2>Don Valley Parkway · 1 AM · pouring rain</h2>`;
 
 export class Menu {
@@ -161,7 +161,7 @@ export class Menu {
       ['W / ↑', 'Gas (also pulls you off the shoulder)'], ['S / ↓', 'Brake'], ['A D / ← →', 'Steer'],
       ['Shift (hold)', 'Nitro'], ['R', 'Reset your car'], ['V', 'Chase / first-person cockpit'], ['C', 'Hood camera'],
       [', .', 'Radio station'], ['/', 'Skip USB track'], ['+ −', 'Radio volume'], ['P · M · Q', 'Pause · mute · quality'],
-      ['Gamepad', 'RT gas · LT brake · A nitro · Y view · bumpers radio'],
+      ['Gamepad', 'RT gas · LT brake · A / RB nitro · Y view · LB radio'],
     ];
     this.page(
       `${BRAND}<h3>Controls</h3>

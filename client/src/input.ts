@@ -48,7 +48,7 @@ export class Input {
   poll() {
     const pad = this.pad();
     if (!pad) return;
-    const map: [number, Action][] = [[9, 'start'], [8, 'pause'], [3, 'view'], [4, 'prev'], [5, 'next'], [2, 'skip']];
+    const map: [number, Action][] = [[9, 'start'], [8, 'pause'], [3, 'view'], [4, 'next'], [2, 'skip']];
     for (const [i, action] of map) {
       if (pad.buttons[i]?.pressed && !this.padWas[i]) this.onAction(action);
       this.padWas[i] = !!pad.buttons[i]?.pressed;
@@ -67,7 +67,7 @@ export class Input {
       if (Math.abs(x) > 0.12) steer = x;
       throttle = Math.max(throttle, pad.buttons[7]?.value ?? 0);
       brake = Math.max(brake, pad.buttons[6]?.value ?? 0);
-      nitro ||= !!(pad.buttons[0]?.pressed || pad.buttons[1]?.pressed);
+      nitro ||= !!(pad.buttons[0]?.pressed || pad.buttons[5]?.pressed); // A or right bumper
     }
     const reset = this.resetTapped;
     this.resetTapped = false;

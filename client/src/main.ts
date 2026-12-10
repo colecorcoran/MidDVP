@@ -253,6 +253,11 @@ function start(data: RoadData) {
     prev = { s: car.s, d: car.d };
     const frameInput = demo ? autopilot(state, car, road, traffic) : input.read();
     throttleNow = frameInput.throttle;
+    if (frameInput.nitro && !nitroWas && car.nitro <= 0 && !car.finished) {
+      sound.empty();
+      hud.flashEmpty();
+    }
+    nitroWas = frameInput.nitro;
     brakingNow = frameInput.brake > 0.1;
     steerVisual += (frameInput.steer - steerVisual) * 0.15;
     car.underdog = online.active && online.others().length > 0 && online.others().every((o) => o.s > car.s);
@@ -280,6 +285,9 @@ function start(data: RoadData) {
         shake = 0.5 + e.value * 0.5;
         hitFlash = 1;
         burstSparks(50);
+      } else if (e.type === 'respawn') {
+        hud.popup('RESPAWNING', '', 'minor');
+        sound.countdown();
       } else if (e.type === 'crash') {
         hud.popup('CRASH!', '', 'bad');
         sound.crash();
@@ -581,6 +589,7 @@ function start(data: RoadData) {
   }
 
   let throttleNow = 0;
+  let nitroWas = false;
   let brakingNow = false;
   let last = performance.now();
   stage.renderer.setAnimationLoop((now) => {
@@ -637,5 +646,5 @@ loadRoadData()
   .catch((error) => {
     console.error(error);
     const note = document.querySelector('#loading .status') ?? document.getElementById('hud')!;
-    note.textContent = `MidDVP could not start: ${error.message}`;
+    note.textContent = `Midnight DVP could not start: ${error.message}`;
   });

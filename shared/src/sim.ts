@@ -18,6 +18,8 @@ const CHAIN_TIME = 3;
 /** Widest gap between two vehicles that still counts as splitting them. */
 const SPLIT_GAP = 3.7;
 const NEAR_GAP = 1.1;
+const RESPAWN_FREEZE = 1;
+const GHOST_AFTER = 2;
 
 /** Cars start parked side by side in the lay-by on the right shoulder. */
 export function createGame(seed: number, playerIds: string[], road: Road, firstSlot = 0): GameState {
@@ -29,7 +31,7 @@ export function createGame(seed: number, playerIds: string[], road: Road, firstS
       d: road.rightEdge(road.startS) + 1.3 + (i + firstSlot) * 2.2,
       speed: 0,
       latV: 0,
-      nitro: 0,
+      nitro: 0.5,
       boosting: false,
       boost: 0,
       slipstream: false,
@@ -43,6 +45,8 @@ export function createGame(seed: number, playerIds: string[], road: Road, firstS
       hitTimer: 0,
       crashTimer: 0,
       crashSpeed: 0,
+      freezeTimer: 0,
+      graceTimer: 0,
       used: [],
       underdog: false,
       time: 0,
@@ -78,7 +82,24 @@ function stepCar(state: GameState, car: CarState, input: InputFrame, road: Road,
     car.s += car.speed * DT;
     car.boosting = false;
     car.boost = 0;
-    if (car.crashTimer === 0) respawn(car, road, traffic, car.crashSpeed);
+    if (car.crashTimer === 0) {
+      respawn(car, road, traffic, car.crashSpeed);
+      car.speed = 0;
+      car.freezeTimer = RESPAWN_FREEZE;
+      emit('respawn');
+    }
+    return;
+  }
+  if (car.freezeTimer > 0) {
+    // held in the lane, ghosted, for one second
+    car.freezeTimer = car.freezeTimer > DT * 1.5 ? car.freezeTimer - DT : 0;
+    car.hitTimer = GHOST_AFTER;
+    car.boosting = false;
+    car.boost = 0;
+    if (car.freezeTimer === 0) {
+      car.speed = car.crashSpeed;
+      car.graceTimer = 4;
+    }
     return;
   }
   if (input.reset && !finished) respawn(car, road, traffic, Math.min(car.speed, 30));
@@ -130,6 +151,16 @@ function stepCar(state: GameState, car: CarState, input: InputFrame, road: Road,
 
   // --- traffic: contact, splits, near misses, slipstream ---
   car.hitTimer = Math.max(0, car.hitTimer - DT);
+  // never turn solid with a vehicle right on top of us
+  car.graceTimer = Math.max(0, car.graceTimer - DT);
+  if (car.graceTimer > 0 && car.hitTimer < 0.1) {
+    const crowded = nearby.some((t) => {
+      const ds = t.s - car.s;
+      const room = 6 + Math.max(0, car.speed - t.speed) * 0.8;
+      return Math.abs(t.d - car.d) < 2.4 && ds > -8 && ds < room;
+    });
+    if (crowded) car.hitTimer = 0.2;
+  }
   car.slipstream = false;
   for (const t of nearby) {
     const kind = TRAFFIC_KINDS[t.kind];
@@ -150,7 +181,7 @@ function stepCar(state: GameState, car: CarState, input: InputFrame, road: Road,
       if (!sideSwipe && closing > 16) {
         emit('crash', closing);
         car.crashTimer = 0.5;
-        car.crashSpeed = Math.max(t.speed + 5, car.speed * 0.75);
+        car.crashSpeed = Math.max(22, car.speed * 0.6);
         car.speed = t.speed * 0.6;
         car.latV = 0;
         return;
@@ -236,17 +267,24 @@ function bank(car: CarState, emit: Emit) {
   car.chainCash = 0;
 }
 
-/** Put the car back in the nearest lane with room, keeping most of its speed. */
+/** Put the car back in the nearest lane that will still be clear when it moves off. */
 function respawn(car: CarState, road: Road, traffic: TrafficSim, speed: number) {
-  const nearby = traffic.near(car.s - 30, car.s + 120);
+  const nearby = traffic.near(car.s - 70, car.s + 160);
   const count = Math.floor(road.frame(car.s, frame).lanes + 0.15);
   const lanes = Array.from({ length: count }, (_, i) => laneCenter(i)).sort((a, b) => Math.abs(a - car.d) - Math.abs(b - car.d));
+  // distance to the closest vehicle ahead in a lane, allowing for where it will be after the freeze
   const room = (d: number) =>
-    nearby.every((t) => Math.abs(t.d - d) > 2.5 || t.s < car.s - 14 || t.s > car.s + 30 + speed * 0.5);
-  car.d = lanes.find(room) ?? lanes[0];
+    nearby.reduce((best, t) => {
+      if (Math.abs(t.d - d) > 2.5) return best;
+      const ds = t.s + t.speed * RESPAWN_FREEZE - car.s;
+      return ds < -12 ? best : Math.min(best, Math.max(0, ds));
+    }, 1000);
+  const needed = 25 + speed * 0.9;
+  car.d = lanes.find((d) => room(d) > needed) ?? [...lanes].sort((a, b) => room(b) - room(a))[0];
   car.speed = speed;
   car.latV = 0;
-  car.hitTimer = 1.8;
+  car.hitTimer = GHOST_AFTER;
+  car.graceTimer = 4;
 }
 
 /** Lateral centre of the nearest side-by-side gap ahead that the car is lined up with. */

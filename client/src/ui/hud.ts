@@ -21,7 +21,7 @@ export class Hud {
   ) {
     this.root.innerHTML = `
       <div id="drive" class="hidden">
-        <div id="top-left"><div class="label" id="clock">1:00 AM · DVP Southbound</div><div id="timer">0:00.0</div><div id="pos"></div></div>
+        <div id="top-left"><div class="label" id="clock">Midnight DVP</div><div id="timer">0:00.0</div><div id="pos"></div></div>
         <div id="top-right"><div class="label">Cash</div><div id="score">$0</div><div id="chain"></div><div id="splits"></div></div>
         <div id="progress"><div class="label" id="distance"></div><div id="bar"><div id="bar-fill"></div></div><div id="next"></div></div>
         <canvas id="map" width="150" height="230"></canvas>
@@ -88,7 +88,7 @@ export class Hud {
     const el = this.el;
     const total = this.road.finishS;
     const done = (car.s - this.road.startS) / (total - this.road.startS);
-    el.clock.textContent = `1:00 AM · DVP Southbound · ${this.section(car.s)}`;
+    el.clock.textContent = `Midnight DVP · ${this.section(car.s)}`;
     el.timer.textContent = formatTime(car.time);
     el.score.textContent = money(car.cash);
     el.chain.textContent = car.chain ? `+${money(car.chainCash)} · x${chainMultiplier(car.chain)}` : '';
@@ -141,6 +141,17 @@ export class Hud {
       if (match) return match[0];
     }
     return 'Downtown';
+  }
+
+  /** Shift pressed with nothing in the tank. */
+  flashEmpty() {
+    const nitro = this.el.nitro;
+    nitro.classList.remove('empty');
+    void nitro.offsetWidth;
+    this.el['nitro-track'].animate(
+      [{ background: '#ff3b3b', boxShadow: '0 0 24px #ff3b3b' }, { background: 'rgba(5,10,24,0.6)', boxShadow: 'none' }],
+      { duration: 350 },
+    );
   }
 
   popup(big: string, small = '', style: '' | 'bad' | 'minor' | 'punch' = '') {
@@ -204,7 +215,7 @@ export class Hud {
   showFinish(car: CarState, place: number, players: number, best: number, record: boolean) {
     const stat = (label: string, value: string) => `<div><span class="label">${label}</span>${value}</div>`;
     this.screen(`
-      <h1>Richmond<br><span>Street</span></h1>
+      <div class="label">Midnight DVP · results</div><h1>Richmond<br><span>Street</span></h1>
       <h2>${record ? 'New best time!' : `Best time ${formatTime(best)}`}</h2>
       <div class="stats">
         ${stat('Position', `${place}/${players}`)}

@@ -57,7 +57,7 @@ const io = new Server(http, { maxHttpBufferSize: 10_000 });
 attachRooms(io);
 
 http.listen(port, '0.0.0.0', () => {
-  console.log(`MidDVP is running:  http://localhost:${port}`);
+  console.log(`Midnight DVP is running:  http://localhost:${port}`);
   for (const list of Object.values(networkInterfaces())) {
     for (const net of list ?? []) {
       if (net.family === 'IPv4' && !net.internal) console.log(`Same Wi-Fi players:  http://${net.address}:${port}`);

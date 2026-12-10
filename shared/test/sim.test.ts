@@ -62,5 +62,46 @@ test('a bot can drive to the finish, earning cash', () => {
   }
   console.log({ time: car.time.toFixed(0), splits: car.splits, hits: car.hits, cash: car.cash, chain: car.bestChain });
   assert.ok(car.finished, `stopped at ${car.s} of ${road.finishS}`);
-  assert.ok(car.cash > 0);
+  assert.ok(car.splits > 5 && car.bestChain > 1);
+});
+
+test('nitro: half a tank at the start, and holding it is much faster', () => {
+  const run = (nitro: boolean) => {
+    const state = createGame(5, ['p1'], road);
+    assert.equal(state.cars.p1.nitro, 0.5);
+    state.cars.p1.hitTimer = 99;
+    const sim = new TrafficSim(road, 5);
+    for (let i = 0; i < 180; i++) step(state, { p1: { ...gas, nitro } }, road, sim);
+    return state.cars.p1;
+  };
+  const without = run(false);
+  const with_ = run(true);
+  assert.ok(with_.speed > without.speed + 20, `${with_.speed} vs ${without.speed}`);
+  assert.ok(with_.nitro < 0.1 && without.nitro === 0.5);
+});
+
+test('after a crash the car holds still for one second, then leaves at 60%', () => {
+  const state = createGame(5, ['p1'], road);
+  const sim = new TrafficSim(road, 5);
+  const car = state.cars.p1;
+  sim.advanceTo(600);
+  state.tick = 600;
+  const target = sim.near(3000, 9000).find((t) => Math.abs(t.d) < 1 && !t.signal)!;
+  Object.assign(car, { s: target.s - 6, d: target.d, speed: 70 });
+  let ticks = 0;
+  while (!car.crashTimer && ticks++ < 30) step(state, { p1: gas }, road, sim);
+  assert.ok(car.crashTimer > 0, 'did not crash');
+  while (!car.freezeTimer) step(state, { p1: gas }, road, sim);
+  const at = car.s;
+  let held = 0;
+  while (car.freezeTimer) {
+    step(state, { p1: gas }, road, sim);
+    held++;
+  }
+  assert.ok(Math.abs(held - 60) <= 1, `held ${held} ticks`);
+  assert.equal(car.s, at);
+  assert.ok(Math.abs(car.speed - 42) < 2, `speed ${car.speed}`);
+  const hits = car.hits;
+  for (let i = 0; i < 110; i++) step(state, { p1: gas }, road, sim);
+  assert.equal(car.hits, hits);
 });

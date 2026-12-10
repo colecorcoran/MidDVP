@@ -33,6 +33,10 @@ export interface CarState {
   hitTimer: number;
   crashTimer: number;
   crashSpeed: number;
+  /** Held still after a respawn. */
+  freezeTimer: number;
+  /** Ghosting may stretch this long until the way ahead is clear. */
+  graceTimer: number;
   /** Traffic already rewarded, so one pass pays once. */
   used: number[];
   /** In last place: nitro fills a little faster. */
@@ -42,7 +46,7 @@ export interface CarState {
   finished: boolean;
 }
 
-export type SimEventType = 'split' | 'nearmiss' | 'hit' | 'crash' | 'scrape' | 'boost' | 'bank' | 'lost' | 'finish';
+export type SimEventType = 'split' | 'nearmiss' | 'hit' | 'crash' | 'scrape' | 'boost' | 'bank' | 'lost' | 'respawn' | 'finish';
 
 export interface SimEvent {
   type: SimEventType;

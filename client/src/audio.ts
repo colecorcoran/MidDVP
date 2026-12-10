@@ -200,6 +200,10 @@ export class Sound {
     this.play('crunch', { gain: 1 });
     this.play('glass', { gain: 0.8, delay: 0.05 });
   }
+  /** Dry click: the nitro tank is empty. */
+  empty() {
+    this.play('click', { gain: 1, rate: 0.45, jitter: 0 });
+  }
   countdown() {
     this.play('beep', { gain: 0.8, jitter: 0 });
   }

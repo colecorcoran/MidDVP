@@ -1,4 +1,4 @@
-# MidDVP
+# MIDNIGHT DVP
 
 A browser multiplayer arcade racer on the real Don Valley Parkway in Toronto, at 1 AM in pouring rain.
 Race southbound from Highway 401 to the Richmond Street exit, splitting lanes to fill your nitro.
@@ -41,7 +41,7 @@ Pushes to `main` redeploy automatically. Free services sleep when idle, so open 
 | + − | Radio volume |
 | P / M / Q | Pause (solo) / mute / quality |
 
-Gamepad: RT gas, LT brake, left stick steer, A nitro, Y view, bumpers radio, X skip.
+Gamepad: RT gas, LT brake, left stick steer, A or RB nitro, Y view, LB radio, X skip.
 
 Your own MP3s: drag them onto the page or use **Add my MP3s**. They stay in your browser and are never uploaded.
 
