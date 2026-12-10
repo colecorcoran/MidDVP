@@ -1,0 +1,7 @@
+{
+  "name": "middvp-tools",
+  "private": true,
+  "type": "module",
+  "scripts": { "fetch": "node fetch-dvp.mjs", "build": "node build-road.mjs" },
+  "dependencies": { "pngjs": "^7.0.0" }
+}
