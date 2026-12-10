@@ -145,6 +145,7 @@ export class PlayerCar {
   private readonly flames: THREE.Mesh[] = [];
   private readonly headlights: THREE.Mesh;
   private readonly flameGlow: THREE.Sprite;
+  private readonly paint: THREE.MeshStandardMaterial;
   private readonly underGlow: THREE.Mesh;
 
   constructor(color: number) {
@@ -152,6 +153,7 @@ export class PlayerCar {
     const g = parts(shape);
     const m = materials();
     m.paint.color.set(color);
+    this.paint = m.paint;
     this.headlights = new THREE.Mesh(g.head, new THREE.MeshBasicMaterial({ color: new THREE.Color(2.2, 2.35, 2.6) }));
     this.chassis.add(
       this.headlights,
@@ -205,6 +207,10 @@ export class PlayerCar {
     );
     this.underGlow.position.y = 0.04;
     this.group.add(this.underGlow);
+  }
+
+  setColor(color: number) {
+    this.paint.color.set(color);
   }
 
   /** The hood camera sits behind the lamps, so their glare would fill the screen. */

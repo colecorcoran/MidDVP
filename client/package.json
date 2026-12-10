@@ -9,6 +9,7 @@
   },
   "dependencies": {
     "@middvp/shared": "*",
+    "socket.io-client": "^4.8.4",
     "three": "^0.187.0"
   }
 }

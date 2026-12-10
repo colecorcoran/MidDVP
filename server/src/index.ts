@@ -6,6 +6,7 @@ import { extname, join, normalize, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { gzipSync } from 'node:zlib';
 import { Server } from 'socket.io';
+import { attachRooms } from './rooms.ts';
 
 const port = Number(process.env.PORT) || 3001;
 const dist = fileURLToPath(new URL('../../client/dist/', import.meta.url));
@@ -53,10 +54,7 @@ async function serve(req: IncomingMessage, res: ServerResponse) {
 const http = createServer((req, res) => void serve(req, res));
 const io = new Server(http, { maxHttpBufferSize: 10_000 });
 
-io.on('connection', (socket) => {
-  console.log('player connected', socket.id);
-  socket.on('disconnect', () => console.log('player left', socket.id));
-});
+attachRooms(io);
 
 http.listen(port, '0.0.0.0', () => {
   console.log(`MidDVP is running:  http://localhost:${port}`);

@@ -28,6 +28,7 @@ export class Input {
 
   constructor(private readonly onAction: (a: Action) => void) {
     window.addEventListener('keydown', (e) => {
+      if (e.target instanceof HTMLInputElement) return; // typing a name or code
       if (e.code.startsWith('Arrow') || e.code === 'Space') e.preventDefault();
       if (e.repeat) return;
       this.held.add(e.code);

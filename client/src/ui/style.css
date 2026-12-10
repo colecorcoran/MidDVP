@@ -103,3 +103,19 @@ body { font-family: "Avenir Next Condensed", "Roboto Condensed", "Arial Narrow",
 .radiobar { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; font-size: 15px; }
 .radiobar .now { color: var(--cyan); min-width: 100%; }
 .radiobar .btn { font-size: 14px; padding: 7px 12px; }
+
+.lobbycode { color: var(--ink); letter-spacing: 0.35em; margin-left: 12px; font-size: 40px; }
+.players { list-style: none; margin: 10px 0; max-width: 420px; font-size: 18px; }
+.players li { display: flex; gap: 10px; align-items: center; padding: 3px 0; }
+.players i { width: 14px; height: 14px; border-radius: 3px; }
+.players b { margin-left: auto; color: var(--cyan); }
+.name { font: 18px inherit; padding: 6px 10px; background: rgba(5, 10, 24, 0.8); color: var(--ink); border: 1px solid rgba(255, 255, 255, 0.35); }
+.swatches { margin: 8px 0; }
+.swatch { width: 30px; height: 30px; border: 2px solid rgba(255, 255, 255, 0.25); cursor: pointer; }
+.swatch.on, .swatch:focus-visible { border-color: #fff; outline: 2px solid var(--cyan); }
+.btn:disabled { opacity: 0.35; cursor: default; }
+.btn.hidden { display: none; }
+.nametag { position: fixed; left: 0; top: 0; z-index: 1; pointer-events: none; font-size: 14px; padding: 2px 8px; background: rgba(5, 9, 20, 0.8); border-bottom: 3px solid; white-space: nowrap; }
+#pos { font-size: 28px; font-weight: 700; font-style: italic; color: var(--cyan); }
+.standings { margin: -14px 0 18px; font-size: 18px; border-collapse: collapse; }
+.standings td { padding: 3px 18px 3px 0; }

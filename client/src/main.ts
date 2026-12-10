@@ -28,6 +28,7 @@ import { Stage } from './render/stage.ts';
 import { Hud } from './ui/hud.ts';
 import { Cockpit } from './ui/cockpit.ts';
 import { Menu } from './ui/menu.ts';
+import { Multiplayer, type RaceStart } from './multiplayer.ts';
 import { loadSettings, saveSettings } from './settings.ts';
 
 type Mode = 'title' | 'countdown' | 'racing' | 'paused' | 'finished';
@@ -110,7 +111,7 @@ function start(data: RoadData) {
   let southS = 0;
 
   const reset = () => {
-    state = createGame(seed, [ME], road);
+    state = createGame(seed, [ME], road, mySlot);
     traffic = new TrafficSim(road, seed);
     oncomingTraffic = new TrafficSim(south, seed + 77);
     const car = state.cars[ME];
@@ -121,6 +122,7 @@ function start(data: RoadData) {
   reset();
 
   const begin = () => {
+    if (!online.active) mySlot = 0;
     sound.start();
     menu.show(false);
     (document.activeElement as HTMLElement | null)?.blur();
@@ -132,11 +134,14 @@ function start(data: RoadData) {
   };
 
   const onAction = (action: Action) => {
-    if (action === 'start' && mode === 'finished') begin();
+    if (action === 'start' && mode === 'finished' && !online.active) begin();
     else if (action === 'restart' && mode === 'finished') {
-      seed++;
-      begin();
-    } else if (action === 'pause') {
+      if (online.active) online.again();
+      else {
+        seed++;
+        begin();
+      }
+    } else if (action === 'pause' && !online.active) {
       if (mode === 'racing') {
         mode = 'paused';
         hud.showPause();
@@ -165,8 +170,8 @@ function start(data: RoadData) {
     settings,
     {
       solo: () => begin(),
-      createLobby: () => menu.message('Online lobbies arrive in the next update.'),
-      joinLobby: () => menu.message('Online lobbies arrive in the next update.'),
+      createLobby: () => online.create(),
+      joinLobby: (code) => online.join(code),
       settingsChanged: () => {
         low = settings.quality === 'low';
         stage.setQuality(low);
@@ -177,6 +182,32 @@ function start(data: RoadData) {
     },
     data.credit,
   );
+  // multiplayer: the race clock follows the wall clock so everyone stays together
+  let raceAt = 0;
+  let mySlot = 0;
+  const online = new Multiplayer(menu, scene, {
+    start: (race: RaceStart) => {
+      seed = race.seed;
+      mySlot = race.slot;
+      player.setColor(race.color);
+      begin();
+      countdown = (race.delay - 1000) / 1000;
+      raceAt = performance.now() + race.delay - 1000;
+    },
+    results: (list) => {
+      if (mode !== 'finished') return;
+      const car = state.cars[ME];
+      const place = list.filter((p) => p.time !== null && p.time < car.time - 0.01).length + 1;
+      hud.standings(list, place, online.isHost);
+    },
+    stop: () => {
+      mode = 'title';
+      mySlot = 0;
+      player.setColor(0xc8141c);
+      hud.hide();
+      reset();
+    },
+  });
   // radio picker, shown under the menu and the lobby
   menu.extra.innerHTML = `<div class="radiobar"><span class="now"></span>
     <button class="btn" data-r="prev">◀ STATION</button><button class="btn" data-r="next">STATION ▶</button>
@@ -213,6 +244,7 @@ function start(data: RoadData) {
     throttleNow = frameInput.throttle;
     brakingNow = frameInput.brake > 0.1;
     steerVisual += (frameInput.steer - steerVisual) * 0.15;
+    car.underdog = online.active && online.others().length > 0 && online.others().every((o) => o.s > car.s);
     step(state, { [ME]: frameInput }, road, traffic);
 
     for (const e of state.events) {
@@ -261,6 +293,7 @@ function start(data: RoadData) {
           // private browsing: no saved best time
         }
         hud.showFinish(car, 1, 1, Math.min(best, car.time), car.time < best);
+        if (online.active) online.finish(car.time, car.cash);
       }
     }
   }
@@ -450,6 +483,9 @@ function start(data: RoadData) {
       lights.push([s - 2.25, d + side, 0.75, 0.12, braking ? 1.8 : 0.7, 0.02, 0.03]);
       if (car.boosting) lights.push([s - 3, d + side * 0.8, 0.35, 0.3, 0.08, 0.35, 1.1]);
     }
+    for (const o of online.others()) {
+      lights.push([o.s - 2.25, o.d - 0.6, 0.75, 0.12, 1, 0.02, 0.03], [o.s - 2.25, o.d + 0.6, 0.75, 0.12, 1, 0.02, 0.03]);
+    }
     setLights(northUniforms, lights, s);
     northUniforms.uDir.value = 1;
     southUniforms.uDir.value = 1;
@@ -494,7 +530,13 @@ function start(data: RoadData) {
 
     radio.update(dt, car.boost, car.crashTimer > 0, sound.isMuted);
     sound.update(car.speed, throttleNow, car.boosting, driving);
-    if (mode !== 'title') hud.update(car);
+    online.update(road, camera, renderTime, low);
+    online.send(car, brakingNow);
+    if (mode !== 'title') {
+      const others = online.others();
+      const place = 1 + others.filter((o) => o.s > car.s).length;
+      hud.update(car, others, place);
+    }
     stage.render(renderTime, boostBlend, car.speed / MAX_SPEED, hitFlash, mode === 'paused' || title ? 0 : Math.min(1, fx));
     skyline.update(camera, road, s, renderTime, dt);
   }
@@ -521,17 +563,23 @@ function start(data: RoadData) {
 
     if (mode === 'countdown') {
       const before = Math.ceil(countdown);
-      countdown -= dt;
+      countdown = online.active ? (raceAt - performance.now()) / 1000 : countdown - dt;
       if (countdown <= 0) {
         mode = 'racing';
-        hud.countdown('');
+        hud.countdown('GO!');
+        setTimeout(() => hud.countdown(''), 800);
         sound.tone(880, 0.4);
       } else {
         hud.countdown(String(Math.ceil(countdown)));
         if (Math.ceil(countdown) !== before) sound.tone(440);
       }
     }
-    if (mode === 'racing' || mode === 'finished') {
+    if (online.active && (mode === 'racing' || mode === 'finished')) {
+      // catch up to the shared clock, even after the tab was in the background
+      const due = (performance.now() - raceAt) / 1000;
+      for (let n = 0; state.tick < Math.floor(due / DT) && n < 600; n++) tick();
+      accumulator = Math.min(DT, Math.max(0, due - state.tick * DT));
+    } else if (mode === 'racing' || mode === 'finished') {
       accumulator += dt;
       while (accumulator >= DT) {
         tick();

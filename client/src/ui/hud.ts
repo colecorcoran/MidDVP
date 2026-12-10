@@ -21,7 +21,7 @@ export class Hud {
   ) {
     this.root.innerHTML = `
       <div id="drive" class="hidden">
-        <div id="top-left"><div class="label" id="clock">1:00 AM · DVP Southbound</div><div id="timer">0:00.0</div></div>
+        <div id="top-left"><div class="label" id="clock">1:00 AM · DVP Southbound</div><div id="timer">0:00.0</div><div id="pos"></div></div>
         <div id="top-right"><div class="label">Cash</div><div id="score">$0</div><div id="chain"></div><div id="splits"></div></div>
         <div id="progress"><div class="label" id="distance"></div><div id="bar"><div id="bar-fill"></div></div><div id="next"></div></div>
         <canvas id="map" width="150" height="230"></canvas>
@@ -84,7 +84,7 @@ export class Hud {
     }
   }
 
-  update(car: CarState) {
+  update(car: CarState, others: { s: number; color: string }[] = [], place = 1) {
     const el = this.el;
     const total = this.road.finishS;
     const done = (car.s - this.road.startS) / (total - this.road.startS);
@@ -111,9 +111,17 @@ export class Hud {
       el.next.append(badge, `${next.name} · ${((next.s - car.s) / 1000).toFixed(1)} km`);
     }
 
+    el.pos.textContent = others.length ? `POS ${place}/${others.length + 1}` : '';
     const g = (el.map as HTMLCanvasElement).getContext('2d')!;
     g.clearRect(0, 0, 150, 230);
     g.drawImage(this.mapBase, 0, 0);
+    for (const other of others) {
+      const at = this.road.toWorld(other.s, 0);
+      g.fillStyle = other.color;
+      g.beginPath();
+      g.arc(...this.mapPoint(at.x, at.z), 4, 0, Math.PI * 2);
+      g.fill();
+    }
     const p = this.road.toWorld(car.s, 0);
     g.fillStyle = '#ffab45';
     g.beginPath();
@@ -174,6 +182,25 @@ export class Hud {
 
   onRestart = () => {};
 
+  /** Multiplayer finishing order, updated as people arrive. */
+  standings(list: { name: string; time: number | null; cash: number }[], place: number, host: boolean) {
+    const table = this.root.querySelector('.standings');
+    if (!table) return;
+    table.innerHTML = '';
+    list.forEach((p, i) => {
+      const row = document.createElement('tr');
+      for (const text of [`${i + 1}.`, p.name, p.time === null ? 'still racing…' : formatTime(p.time), money(p.cash)]) {
+        row.appendChild(Object.assign(document.createElement('td'), { textContent: text }));
+      }
+      table.appendChild(row);
+    });
+    const position = this.root.querySelector('.stats div');
+    if (position) position.lastChild!.textContent = `${place}/${list.length}`;
+    const button = this.root.querySelector<HTMLButtonElement>('#again')!;
+    button.textContent = host ? 'BACK TO LOBBY' : 'WAITING FOR HOST…';
+    button.disabled = !host;
+  }
+
   showFinish(car: CarState, place: number, players: number, best: number, record: boolean) {
     const stat = (label: string, value: string) => `<div><span class="label">${label}</span>${value}</div>`;
     this.screen(`
@@ -187,6 +214,7 @@ export class Hud {
         ${stat('Lane splits', String(car.splits))}
         ${stat('Cash', money(car.cash))}
       </div>
+      <table class="standings"></table>
       <button class="btn" id="again">RESTART</button>`);
     const again = this.root.querySelector<HTMLButtonElement>('#again')!;
     again.onclick = () => this.onRestart();
