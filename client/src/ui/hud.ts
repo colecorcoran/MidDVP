@@ -1,0 +1,174 @@
+import './style.css';
+import { finishLine, type CarState, type Road } from '@middvp/shared';
+import type { RoadData } from '../data.ts';
+
+const ARC = 'M 45 165 A 85 85 0 1 1 165 165';
+
+const formatTime = (t: number) => `${Math.floor(t / 60)}:${(t % 60).toFixed(1).padStart(4, '0')}`;
+
+export class Hud {
+  private readonly root = document.getElementById('hud')!;
+  private readonly el: Record<string, HTMLElement> = {};
+  private readonly arc: SVGPathElement;
+  private readonly arcLength: number;
+  private readonly mapBase = document.createElement('canvas');
+  private mapPoint: (x: number, z: number) => [number, number] = () => [0, 0];
+
+  constructor(
+    private readonly data: RoadData,
+    private readonly road: Road,
+  ) {
+    this.root.innerHTML = `
+      <div id="drive" class="hidden">
+        <div id="top-left"><div class="label" id="clock">1:00 AM · DVP Northbound</div><div id="timer">0:00.0</div></div>
+        <div id="top-right"><div class="label">Score</div><div id="score">0</div><div id="splits"></div></div>
+        <div id="progress"><div class="label" id="distance"></div><div id="bar"><div id="bar-fill"></div></div><div id="next"></div></div>
+        <canvas id="map" width="150" height="230"></canvas>
+        <div id="nitro"><div class="label" id="nitro-label">Nitro</div><div id="nitro-track"><div id="nitro-fill"></div><div id="nitro-min"></div></div></div>
+        <div id="speedo">
+          <svg viewBox="0 0 210 190">
+            <path d="${ARC}" fill="none" stroke="rgba(160,190,255,0.18)" stroke-width="8"/>
+            <path id="arc" d="${ARC}" fill="none" stroke="#52d8ff" stroke-width="8"/>
+          </svg>
+          <div class="num" id="speed">0</div><div class="unit label">km/h</div>
+        </div>
+        <div id="splitting" class="hidden">SPLITTING</div>
+        <div id="popup"></div>
+        <div id="countdown"></div>
+      </div>
+      <div id="screen" class="screen"></div>`;
+    for (const node of this.root.querySelectorAll<HTMLElement>('[id]')) this.el[node.id] = node;
+    this.arc = this.root.querySelector<SVGPathElement>('#arc')!;
+    this.arcLength = this.arc.getTotalLength();
+    this.arc.style.strokeDasharray = `${this.arcLength}`;
+
+    const total = finishLine(road);
+    for (const exit of data.exits) {
+      const tick = document.createElement('div');
+      tick.className = 'tick';
+      tick.style.left = `${Math.min(100, (exit.s / total) * 100)}%`;
+      this.el.bar.appendChild(tick);
+    }
+    this.buildMap();
+  }
+
+  private buildMap() {
+    const pts: [number, number][] = [];
+    for (let s = 0; s <= this.road.length; s += 60) {
+      const p = this.road.toWorld(s, 0);
+      pts.push([p.x, p.z]);
+    }
+    const xs = pts.map((p) => p[0]);
+    const zs = pts.map((p) => p[1]);
+    const minX = Math.min(...xs);
+    const minZ = Math.min(...zs);
+    const scale = Math.min(130 / (Math.max(...xs) - minX), 215 / (Math.max(...zs) - minZ));
+    const offX = (150 - (Math.max(...xs) - minX) * scale) / 2;
+    this.mapPoint = (x, z) => [offX + (x - minX) * scale, 8 + (z - minZ) * scale];
+    this.mapBase.width = 150;
+    this.mapBase.height = 230;
+    const g = this.mapBase.getContext('2d')!;
+    g.strokeStyle = 'rgba(170,200,255,0.55)';
+    g.lineWidth = 2.5;
+    g.beginPath();
+    pts.forEach(([x, z], i) => g[i ? 'lineTo' : 'moveTo'](...this.mapPoint(x, z)));
+    g.stroke();
+  }
+
+  update(car: CarState) {
+    const el = this.el;
+    const total = finishLine(this.road);
+    el.timer.textContent = formatTime(car.time);
+    el.score.textContent = Math.round(car.score).toLocaleString('en-CA');
+    el.splits.textContent = `${car.splits} SPLITS${car.combo > 1 ? ` · x${car.combo} CHAIN` : ''}`;
+    el.speed.textContent = String(Math.round(car.speed * 3.6));
+    this.arc.style.strokeDashoffset = `${this.arcLength * (1 - Math.min(1, car.speed / 87))}`;
+    this.arc.style.stroke = car.boosting ? '#e9fbff' : car.speed > 55 ? '#ffab45' : '#52d8ff';
+    el['nitro-fill'].style.transform = `scaleX(${car.nitro})`;
+    const ready = !car.boosting && car.nitro >= 0.25;
+    el.nitro.className = car.boosting ? 'boost' : ready ? 'ready' : '';
+    el['nitro-label'].textContent = car.boosting ? 'Boost!' : ready ? 'Nitro ready · press Space' : 'Split lanes to fill nitro';
+    el.splitting.classList.toggle('hidden', !car.splitting);
+    el['bar-fill'].style.transform = `scaleX(${Math.min(1, car.s / total)})`;
+    el.distance.textContent = `${Math.max(0, (total - car.s) / 1000).toFixed(1)} km to Hwy 401`;
+    const next = this.data.exits.find((e) => e.s > car.s);
+    el.next.innerHTML = '';
+    if (next) {
+      const badge = document.createElement('b');
+      badge.textContent = next.ref ? `EXIT ${next.ref}` : 'EXIT';
+      el.next.append(badge, `${next.name} · ${((next.s - car.s) / 1000).toFixed(1)} km`);
+    }
+
+    const g = (el.map as HTMLCanvasElement).getContext('2d')!;
+    g.clearRect(0, 0, 150, 230);
+    g.drawImage(this.mapBase, 0, 0);
+    const p = this.road.toWorld(car.s, 0);
+    g.fillStyle = '#ffab45';
+    g.beginPath();
+    g.arc(...this.mapPoint(p.x, p.z), 4.5, 0, Math.PI * 2);
+    g.fill();
+  }
+
+  popup(big: string, small = '', style: '' | 'bad' | 'minor' = '') {
+    const p = this.el.popup;
+    p.className = style;
+    p.innerHTML = '';
+    for (const [text, cls] of [[big, 'big'], [small, 'small']]) {
+      const div = document.createElement('div');
+      div.className = cls;
+      div.textContent = text;
+      p.appendChild(div);
+    }
+    void p.offsetWidth; // restart the animation
+    p.classList.add('show');
+  }
+
+  countdown(text: string) {
+    this.el.countdown.textContent = text;
+  }
+
+  private screen(html: string | null) {
+    this.el.screen.classList.toggle('hidden', html === null);
+    if (html !== null) this.el.screen.innerHTML = html + `<div class="credit">${this.data.credit}</div>`;
+  }
+
+  showTitle() {
+    this.el.drive.classList.add('hidden');
+    this.screen(`
+      <h1>Mid<span>DVP</span></h1>
+      <h2>Don Valley Parkway · 1 AM · pouring rain</h2>
+      <p>Race north to Highway 401. Squeeze between two cars side by side to split lanes, fill your nitro, then light it up.</p>
+      <div class="keys">
+        <kbd>W / ↑</kbd><span>Gas</span>
+        <kbd>S / ↓</kbd><span>Brake</span>
+        <kbd>A D / ← →</kbd><span>Steer</span>
+        <kbd>Space</kbd><span>Nitro</span>
+        <kbd>C · R · P · M</kbd><span>Camera · restart · pause · mute</span>
+      </div>
+      <div class="cta">PRESS ENTER TO DRIVE</div>`);
+  }
+
+  showDrive() {
+    this.el.drive.classList.remove('hidden');
+    this.screen(null);
+  }
+
+  showPause() {
+    this.screen(`<h1>Paused</h1><h2>Press P to keep driving · R to restart</h2>`);
+  }
+
+  showFinish(car: CarState, best: number, record: boolean) {
+    const stat = (label: string, value: string) => `<div><span class="label">${label}</span>${value}</div>`;
+    this.screen(`
+      <h1>Made it to<br><span>the 401</span></h1>
+      <h2>${record ? 'New best time!' : `Best time ${formatTime(best)}`}</h2>
+      <div class="stats">
+        ${stat('Time', formatTime(car.time))}
+        ${stat('Score', Math.round(car.score).toLocaleString('en-CA'))}
+        ${stat('Top speed', `${Math.round(car.topSpeed * 3.6)} km/h`)}
+        ${stat('Lane splits', String(car.splits))}
+        ${stat('Bumps', String(car.hits))}
+      </div>
+      <div class="cta">PRESS R TO RUN IT AGAIN</div>`);
+  }
+}

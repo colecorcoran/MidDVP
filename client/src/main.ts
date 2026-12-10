@@ -1,0 +1,403 @@
+import * as THREE from 'three';
+import {
+  DT,
+  MAX_SPEED,
+  Road,
+  TRAFFIC_KINDS,
+  TRAFFIC_SPEED,
+  createGame,
+  step,
+  trafficInRange,
+  type GameState,
+  type RoadFrame,
+} from '@middvp/shared';
+import { Sound } from './audio.ts';
+import { autopilot } from './autopilot.ts';
+import { loadRoadData, type RoadData } from './data.ts';
+import { Input, type Action } from './input.ts';
+import { PlayerCar, TrafficFleet } from './render/cars.ts';
+import { Particles, Rain } from './render/fx.ts';
+import { MAX_LIGHTS, buildCarriageway, roadUniforms, type RoadUniforms } from './render/road.ts';
+import { buildBridges, buildCity, buildSigns, buildSky, buildValley } from './render/scenery.ts';
+import { shared } from './render/shaders.ts';
+import { Stage } from './render/stage.ts';
+import { Hud } from './ui/hud.ts';
+
+type Mode = 'title' | 'countdown' | 'racing' | 'paused' | 'finished';
+const ME = 'p1';
+const params = new URLSearchParams(location.search);
+const BEST_KEY = 'middvp.best';
+
+function start(data: RoadData) {
+  const road = new Road(data.north, data.spacing);
+  const south = new Road(data.south, data.spacing);
+  const stage = new Stage(document.getElementById('game')!);
+  const { scene, camera } = stage;
+
+  const northUniforms = roadUniforms();
+  const southUniforms = roadUniforms();
+  const bridgeAt = data.bridges.map((b) => b.s);
+  const southBridgePoints = bridgeAt.map((s) => road.toWorld(s, -20));
+  scene.add(
+    buildSky(),
+    buildCarriageway(road, northUniforms, (s) => bridgeAt.some((b) => Math.abs(b - s) < 22)),
+    buildCarriageway(south, southUniforms, (s) => {
+      const p = south.toWorld(s, 0);
+      return southBridgePoints.some((q) => Math.hypot(p.x - q.x, p.z - q.z) < 28);
+    }),
+    buildValley(data, road, south),
+    buildBridges(data, road, south),
+    buildSigns(data, road),
+    buildCity(data),
+  );
+
+  const player = new PlayerCar(0xc8141c);
+  const fleet = new TrafficFleet();
+  const rain = new Rain();
+  const spray = new Particles(900, 0.9, 5, 0.55);
+  const sparks = new Particles(200, 0.22, 14, 0.5);
+  scene.add(player.group, fleet.group, rain.object, spray.object, sparks.object);
+
+  const hud = new Hud(data, road);
+  // the title shot is staged under the Bloor Street viaduct
+  const titleS = (data.bridges.find((b) => b.kind === 'viaduct')?.s ?? 200) + 75;
+  const sound = new Sound();
+
+  let seed = Number(params.get('seed')) || 1000 + Math.floor(Math.random() * 9000);
+  let state: GameState = createGame(seed, [ME]);
+  let prev = { s: 0, d: 0 };
+  let mode: Mode = 'title';
+  let countdown = 0;
+  let accumulator = 0;
+  let renderTime = 0;
+  let cameraMode = 0;
+  let shake = 0;
+  let hitFlash = 0;
+  let boostBlend = 0;
+  let flash = 0;
+  let nextLightning = 6;
+  let steerVisual = 0;
+  const camPos = new THREE.Vector3();
+  const camVelocity = new THREE.Vector3();
+  const lastCam = new THREE.Vector3();
+  let camD = 0;
+  let southS = 0;
+
+  const reset = () => {
+    state = createGame(seed, [ME]);
+    const car = state.cars[ME];
+    prev = { s: car.s, d: car.d };
+    camD = car.d;
+    accumulator = 0;
+  };
+  reset();
+
+  const begin = () => {
+    sound.start();
+    reset();
+    hud.showDrive();
+    mode = 'countdown';
+    countdown = 3;
+    sound.tone(440);
+  };
+
+  const onAction = (action: Action) => {
+    if (action === 'start' && (mode === 'title' || mode === 'finished')) begin();
+    else if (action === 'restart' && mode !== 'title') {
+      seed++;
+      begin();
+    } else if (action === 'pause') {
+      if (mode === 'racing') {
+        mode = 'paused';
+        hud.showPause();
+      } else if (mode === 'paused') {
+        mode = 'racing';
+        hud.showDrive();
+      }
+    } else if (action === 'camera') cameraMode = (cameraMode + 1) % 3;
+    else if (action === 'mute') sound.toggleMute();
+  };
+  const input = new Input(onAction);
+  hud.showTitle();
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden && mode === 'racing') onAction('pause');
+  });
+
+  const demo = params.has('demo');
+
+  function tick() {
+    const car = state.cars[ME];
+    prev = { s: car.s, d: car.d };
+    const frameInput = demo ? autopilot(state, car, road) : input.read();
+    throttleNow = frameInput.throttle;
+    brakingNow = frameInput.brake > 0.1;
+    steerVisual += (frameInput.steer - steerVisual) * 0.15;
+    step(state, { [ME]: frameInput }, road);
+
+    for (const e of state.events) {
+      if (e.type === 'split') {
+        hud.popup(car.combo > 1 ? `LANE SPLIT x${car.combo}` : 'LANE SPLIT', `+${e.value}`);
+        sound.split(car.combo);
+      } else if (e.type === 'nearmiss') {
+        hud.popup('CLOSE ONE', `+${e.value}`, 'minor');
+        sound.whoosh();
+      } else if (e.type === 'hit') {
+        hud.popup('BUMP!', '', 'bad');
+        sound.hit();
+        shake = 0.5 + e.value * 0.5;
+        hitFlash = 1;
+        burstSparks(60);
+      } else if (e.type === 'scrape') {
+        sound.scrape();
+        shake = Math.max(shake, 0.25);
+        burstSparks(18);
+      } else if (e.type === 'boost') {
+        sound.ignite();
+        shake = Math.max(shake, 0.35);
+      } else if (e.type === 'finish') {
+        mode = 'finished';
+        let best = Infinity;
+        try {
+          best = Number(localStorage.getItem(BEST_KEY)) || Infinity;
+          if (car.time < best) localStorage.setItem(BEST_KEY, String(car.time));
+        } catch {
+          // private browsing: no saved best time
+        }
+        hud.showFinish(car, Math.min(best, car.time), car.time < best);
+      }
+    }
+  }
+
+  const point = new THREE.Vector3();
+  const velocity = new THREE.Vector3();
+  function burstSparks(n: number) {
+    for (let i = 0; i < n; i++) {
+      point.copy(player.group.position).y += 0.5;
+      velocity.set((Math.random() - 0.5) * 9, 3 + Math.random() * 4, (Math.random() - 0.5) * 9).addScaledVector(camVelocity, 0.8);
+      sparks.emit(point, velocity, 3, 4, 2, 0.5);
+    }
+  }
+
+  const f = {} as RoadFrame;
+
+  /** Puts a car on the road and returns its heading. */
+  function pose(r: Road, s: number, d: number, relHeading: number, out: THREE.Vector3) {
+    r.frame(s, f);
+    out.set(f.x - f.tz * d, f.y, f.z + f.tx * d);
+    const c = Math.cos(relHeading);
+    const k = Math.sin(relHeading);
+    return Math.atan2(f.tx * c - f.tz * k, f.tz * c + f.tx * k);
+  }
+
+  function nearestSouth(p: THREE.Vector3) {
+    const dist = (s: number) => {
+      south.frame(s, f);
+      return (f.x - p.x) ** 2 + (f.z - p.z) ** 2;
+    };
+    // walk from the last answer; search everywhere if that has drifted
+    if (dist(southS) > 200 ** 2) {
+      for (let s = 0; s < south.length; s += 50) if (dist(s) < dist(southS)) southS = s;
+    }
+    for (const stepSize of [50, 10, 2, 0.5]) {
+      while (southS + stepSize <= south.length && dist(southS + stepSize) < dist(southS)) southS += stepSize;
+      while (southS - stepSize >= 0 && dist(southS - stepSize) < dist(southS)) southS -= stepSize;
+    }
+    return southS;
+  }
+
+  type Light = [number, number, number, number, number, number, number]; // s, d, h, width, r, g, b
+  function setLights(u: RoadUniforms, lights: Light[], camS: number) {
+    lights.sort((a, b) => Math.abs(a[0] - camS) - Math.abs(b[0] - camS));
+    const n = Math.min(MAX_LIGHTS, lights.length);
+    for (let i = 0; i < n; i++) {
+      const l = lights[i];
+      u.uLights.value[i].set(l[0], l[1], l[2], l[3]);
+      u.uColors.value[i].set(l[4], l[5], l[6]);
+    }
+    u.uCount.value = n;
+  }
+
+  function draw(dt: number, alpha: number) {
+    const car = state.cars[ME];
+    const title = mode === 'title';
+    const s = title ? titleS : prev.s + (car.s - prev.s) * alpha;
+    const d = title ? 1.9 : prev.d + (car.d - prev.d) * alpha;
+    const time = Math.max(0, state.tick - 1 + alpha) * DT;
+    const driving = mode === 'racing' || mode === 'finished';
+    renderTime += dt;
+    shared.uTime.value = renderTime;
+
+    // --- lightning ---
+    nextLightning -= dt;
+    if (nextLightning < 0) {
+      nextLightning = 18 + Math.random() * 30;
+      flash = 1;
+      sound.thunder();
+    }
+    flash = Math.max(0, flash - dt * 2.2);
+    shared.uFlash.value = flash * (Math.sin(renderTime * 55) > -0.3 ? 0.35 : 0.08);
+
+    // --- player ---
+    const heading = Math.atan2(car.latV, Math.max(car.speed, 14)) * 1.15;
+    const yaw = pose(road, s, d, heading, player.group.position);
+    const frameSlope = road.frame(s, f).slope;
+    player.group.rotation.set(-Math.atan(frameSlope), yaw, 0, 'YXZ');
+    const braking = driving && car.speed > 1 && brakingNow;
+    player.showHeadlights(title || cameraMode !== 2);
+    player.update(renderTime, braking, car.boosting, steerVisual, car.speed, car.hitTimer > 0);
+
+    // --- camera ---
+    boostBlend += ((car.boosting ? 1 : 0) - boostBlend) * Math.min(1, dt * 5);
+    shake = Math.max(0, shake - dt * 1.8);
+    hitFlash = Math.max(0, hitFlash - dt * 2);
+    camD += (d - camD) * Math.min(1, dt * 7);
+    const quick = Math.min(1, car.speed / MAX_SPEED);
+    const lookTarget = new THREE.Vector3();
+    let camS: number;
+    let camLat: number;
+    let camH: number;
+    if (mode === 'title') {
+      const a = Math.sin(renderTime * 0.12) * 0.35;
+      camS = s + 9.5 + Math.sin(a) * 2;
+      camLat = d + 2.6 + a * 2.5;
+      camH = 1.35;
+      pose(road, camS, camLat, 0, camPos);
+      camPos.y += camH;
+      pose(road, s - 6, d - 0.6, 0, lookTarget);
+      lookTarget.y += 3.2;
+    } else {
+      const back = [7.4, 11.5, -0.35][cameraMode] + (cameraMode < 2 ? boostBlend * 1.4 : 0);
+      camS = s - back;
+      camLat = cameraMode === 2 ? d : camD;
+      camH = [2.5, 4.4, 1.32][cameraMode];
+      pose(road, camS, camLat, 0, camPos);
+      camPos.y += camH;
+      pose(road, s + 16, camLat + (d - camLat) * 0.3 + car.latV * 0.25, 0, lookTarget);
+      lookTarget.y += cameraMode === 2 ? 1.0 : 0.9;
+    }
+    camera.position.copy(camPos);
+    const jitter = shake * 0.22 + boostBlend * 0.035 + quick * quick * 0.008;
+    camera.position.x += (Math.random() - 0.5) * jitter;
+    camera.position.y += (Math.random() - 0.5) * jitter;
+    camera.lookAt(lookTarget);
+    if (mode !== 'title') camera.rotateZ(-car.latV * 0.0025);
+    const fov = mode === 'title' ? 56 : 58 + quick * 14 + boostBlend * 18;
+    camera.fov += (fov - camera.fov) * Math.min(1, dt * 4);
+    camera.updateProjectionMatrix();
+    camVelocity.subVectors(camera.position, lastCam).divideScalar(Math.max(dt, 1e-3));
+    if (camVelocity.length() > 120) camVelocity.set(0, 0, 0);
+    lastCam.copy(camera.position);
+
+    // --- traffic ---
+    const lights: Light[] = [];
+    const southLights: Light[] = [];
+    fleet.begin();
+    for (const t of trafficInRange(seed, time, s - (title ? 400 : 90), s + 480, road.length)) {
+      if (title && Math.abs(t.s - s) < 30) continue;
+      const y = pose(road, t.s, t.d, 0, point);
+      fleet.add(t.kind, t.color, point.x, point.y, point.z, y, Math.atan(f.slope));
+      const kind = TRAFFIC_KINDS[t.kind];
+      const side = kind.width / 2 - 0.36;
+      lights.push([t.s - kind.length / 2, t.d - side, 0.8, 0.14, 1.3, 0.03, 0.04]);
+      lights.push([t.s - kind.length / 2, t.d + side, 0.8, 0.14, 1.3, 0.03, 0.04]);
+      if (Math.abs(t.s - s) < 45) emitSpray(road, t.s - kind.length / 2, t.d, TRAFFIC_SPEED, 0.35);
+    }
+
+    // oncoming traffic across the median
+    const here = nearestSouth(camera.position);
+    for (const t of trafficInRange(seed + 77, time, here - 420, here + 160, south.length)) {
+      const y = pose(south, t.s, t.d, 0, point);
+      fleet.add(t.kind, t.color, point.x, point.y, point.z, y, Math.atan(f.slope));
+      southLights.push([t.s + TRAFFIC_KINDS[t.kind].length / 2, t.d, 0.7, 0.7, 0.9, 1.0, 1.2]);
+    }
+    fleet.end();
+
+    // own tail lights and boost glow shine on the road too
+    for (const side of [-0.6, 0.6]) {
+      lights.push([s - 2.25, d + side, 0.75, 0.12, braking ? 1.8 : 0.7, 0.02, 0.03]);
+      if (car.boosting) lights.push([s - 3, d + side * 0.8, 0.35, 0.3, 0.08, 0.35, 1.1]);
+    }
+    if (title) lights.push([s + 2.3, d - 0.55, 0.65, 0.2, 1, 1.1, 1.3], [s + 2.3, d + 0.55, 0.65, 0.2, 1, 1.1, 1.3]);
+    setLights(northUniforms, lights, s);
+    northUniforms.uDir.value = title ? -1 : 1;
+    southUniforms.uDir.value = title ? -1 : 1;
+    setLights(southUniforms, southLights, here);
+    northUniforms.uCam.value.set(camS, camLat, camH);
+    northUniforms.uHead.value.set(s + 2.2, d, 1, 0);
+    south.frame(here, f);
+    const sideways = (camera.position.x - f.x) * -f.tz + (camera.position.z - f.z) * f.tx;
+    southUniforms.uCam.value.set(here, sideways, camH);
+    southUniforms.uHead.value.set(0, 0, 0, 0);
+
+    // --- effects ---
+    if (car.speed > 8 && !title) emitSpray(road, s - 1.6, d, car.speed, 1);
+    spray.update(dt);
+    sparks.update(dt);
+    rain.update(dt, camera, camVelocity);
+
+    sound.update(car.speed, throttleNow, car.boosting, driving);
+    if (mode !== 'title') hud.update(car);
+    stage.render(renderTime, boostBlend, car.speed / MAX_SPEED, hitFlash);
+  }
+
+  function emitSpray(r: Road, s: number, d: number, speed: number, strength: number) {
+    if (Math.random() > Math.min(1, speed / 40)) return;
+    for (const side of [-0.8, 0.8]) {
+      pose(r, s, d + side, 0, point);
+      point.y += 0.25;
+      // spray trails along behind the wheel that threw it
+      velocity.set(f.tx * speed * 0.7, 0.6, f.tz * speed * 0.7);
+      spray.emit(point, velocity, 1.6, 0.07 * strength, 0.085 * strength, 0.11 * strength);
+    }
+  }
+
+  let throttleNow = 0;
+  let brakingNow = false;
+  let last = performance.now();
+  stage.renderer.setAnimationLoop((now) => {
+    const dt = Math.min(0.1, Math.max(0, (now - last) / 1000));
+    last = now;
+    input.poll();
+
+    if (mode === 'countdown') {
+      const before = Math.ceil(countdown);
+      countdown -= dt;
+      if (countdown <= 0) {
+        mode = 'racing';
+        hud.countdown('');
+        sound.tone(880, 0.4);
+      } else {
+        hud.countdown(String(Math.ceil(countdown)));
+        if (Math.ceil(countdown) !== before) sound.tone(440);
+      }
+    }
+    if (mode === 'racing' || mode === 'finished') {
+      accumulator += dt;
+      while (accumulator >= DT) {
+        tick();
+        accumulator -= DT;
+      }
+    }
+    draw(mode === 'paused' ? 0 : dt, mode === 'racing' || mode === 'finished' || mode === 'paused' ? accumulator / DT : 1);
+  });
+
+  if (demo) begin();
+  if (import.meta.env.DEV) Object.assign(window, {
+    __middvp: {
+      state: () => state,
+      road,
+      stage,
+      Raycaster: THREE.Raycaster,
+      Vector3: THREE.Vector3,
+      /** Dev shortcut: jump to a distance along the parkway. */
+      jump: (s: number) => (state.cars[ME].s = s),
+    },
+  });
+}
+
+loadRoadData()
+  .then(start)
+  .catch((error) => {
+    console.error(error);
+    document.getElementById('hud')!.textContent = `MidDVP could not start: ${error.message}`;
+  });
