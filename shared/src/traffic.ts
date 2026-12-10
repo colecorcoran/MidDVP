@@ -2,7 +2,7 @@
 import { laneCenter } from './constants.ts';
 
 export const TRAFFIC_SPEED = 25; // m/s, about 90 km/h
-const SLOT = 44;
+const SLOT = 68;
 
 export interface TrafficKind {
   length: number;

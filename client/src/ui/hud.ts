@@ -82,12 +82,12 @@ export class Hud {
     el.score.textContent = Math.round(car.score).toLocaleString('en-CA');
     el.splits.textContent = `${car.splits} SPLITS${car.combo > 1 ? ` · x${car.combo} CHAIN` : ''}`;
     el.speed.textContent = String(Math.round(car.speed * 3.6));
-    this.arc.style.strokeDashoffset = `${this.arcLength * (1 - Math.min(1, car.speed / 87))}`;
-    this.arc.style.stroke = car.boosting ? '#e9fbff' : car.speed > 55 ? '#ffab45' : '#52d8ff';
+    this.arc.style.strokeDashoffset = `${this.arcLength * (1 - Math.min(1, car.speed / 106))}`;
+    this.arc.style.stroke = car.boosting ? '#e9fbff' : car.speed > 66 ? '#ffab45' : '#52d8ff';
     el['nitro-fill'].style.transform = `scaleX(${car.nitro})`;
-    const ready = !car.boosting && car.nitro >= 0.25;
+    const ready = !car.boosting && car.nitro >= 0.05;
     el.nitro.className = car.boosting ? 'boost' : ready ? 'ready' : '';
-    el['nitro-label'].textContent = car.boosting ? 'Boost!' : ready ? 'Nitro ready · press Space' : 'Split lanes to fill nitro';
+    el['nitro-label'].textContent = car.boosting ? 'Boost!' : ready ? 'Nitro ready · hold Shift' : 'Split lanes to fill nitro';
     el.splitting.classList.toggle('hidden', !car.splitting);
     el['bar-fill'].style.transform = `scaleX(${Math.min(1, car.s / total)})`;
     el.distance.textContent = `${Math.max(0, (total - car.s) / 1000).toFixed(1)} km to Hwy 401`;
@@ -142,8 +142,8 @@ export class Hud {
         <kbd>W / ↑</kbd><span>Gas</span>
         <kbd>S / ↓</kbd><span>Brake</span>
         <kbd>A D / ← →</kbd><span>Steer</span>
-        <kbd>Space</kbd><span>Nitro</span>
-        <kbd>C · R · P · M</kbd><span>Camera · restart · pause · mute</span>
+        <kbd>Shift (hold)</kbd><span>Nitro</span>
+        <kbd>C · R · P · M · Q</kbd><span>Camera · restart · pause · mute · quality</span>
       </div>
       <div class="cta">PRESS ENTER TO DRIVE</div>`);
   }

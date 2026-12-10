@@ -17,6 +17,8 @@ export interface CarState {
   latV: number;
   nitro: number; // 0..1
   boosting: boolean;
+  /** Boost ramps in and out, 0..1. */
+  boost: number;
   splitting: boolean;
   /** Traffic pair already rewarded, so one gap pays once. */
   lastSplitId: number;

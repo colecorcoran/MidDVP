@@ -4,7 +4,7 @@ import {
   DT,
   LEFT_EDGE,
   MAX_SPEED,
-  NITRO_MIN,
+  NITRO_SECONDS,
   PLAYER_LENGTH,
   PLAYER_WIDTH,
   SHOULDER_L,
@@ -29,6 +29,7 @@ export function createGame(seed: number, playerIds: string[]): GameState {
       latV: 0,
       nitro: 0.35,
       boosting: false,
+      boost: 0,
       splitting: false,
       lastSplitId: 0,
       combo: 0,
@@ -66,41 +67,36 @@ function stepCar(state: GameState, car: CarState, input: InputFrame, road: Road,
   if (finished) input = { throttle: 0, brake: 0.35, steer: 0, nitro: false };
   else car.time += DT;
 
-  // --- nitro ---
-  if (input.nitro && !car.boosting && car.nitro >= NITRO_MIN) {
-    car.boosting = true;
-    emit('boost');
-  }
+  // --- nitro: burns only while held ---
+  const wasBoosting = car.boosting;
+  car.boosting = input.nitro && car.nitro > 0 && input.brake < 0.5 && !finished;
   if (car.boosting) {
-    car.nitro = Math.max(0, car.nitro - 0.3 * DT);
-    if (car.nitro === 0 || input.brake > 0.5 || finished) car.boosting = false;
+    car.nitro = Math.max(0, car.nitro - DT / NITRO_SECONDS);
+    if (!wasBoosting) emit('boost');
   }
+  car.boost = clamp(car.boost + (car.boosting ? DT / 0.6 : -DT / 0.35), 0, 1);
 
   // --- speed ---
-  let accel: number;
-  if (car.boosting) {
-    accel = car.speed < BOOST_SPEED ? 24 : 0;
-  } else if (car.speed > MAX_SPEED) {
-    accel = -9;
-  } else {
-    const k = car.speed / MAX_SPEED;
-    accel = input.throttle * 15 * (1 - k * k * 0.85) - (1 - input.throttle) * (2 + 3 * k);
-  }
-  accel -= input.brake * 30;
+  const k = car.speed / MAX_SPEED;
+  let accel = input.throttle * 17 * Math.max(0, 1 - k * k * 0.9) - (1 - input.throttle) * (2 + 3 * k);
+  if (car.speed > MAX_SPEED) accel = Math.min(accel, -9) * (1 - car.boost);
+  if (car.speed < BOOST_SPEED) accel += car.boost * 26;
+  accel -= input.brake * 38;
   car.speed = clamp(car.speed + accel * DT, 0, BOOST_SPEED);
 
   // --- steering (wet road: a touch of lag) ---
   const grip = Math.min(1, car.speed / 14);
-  let wantLat = input.steer * (5.5 + Math.min(car.speed, 70) * 0.075) * grip;
+  let wantLat = input.steer * (5.5 + Math.min(car.speed, 105) * 0.07) * grip;
 
-  const traffic = trafficInRange(state.seed, time, car.s - 20, car.s + 45, road.length);
+  const traffic = trafficInRange(state.seed, time, car.s - 20, car.s + 90, road.length);
 
   // gentle assist: when lined up with a gap between two cars, ease into the middle
   const gap = findGap(traffic, car);
   if (gap !== null && Math.abs(input.steer) < 0.35 && car.speed > TRAFFIC_SPEED) {
-    wantLat += clamp((gap - car.d) * 3, -2.2, 2.2);
+    const help = 2.2 + car.speed * 0.025;
+    wantLat += clamp((gap - car.d) * (3 + car.speed * 0.03), -help, help);
   }
-  car.latV += (wantLat - car.latV) * (1 - Math.exp(-9 * DT));
+  car.latV += (wantLat - car.latV) * (1 - Math.exp(-(9 + car.speed * 0.06) * DT));
 
   road.frame(car.s, frame);
   const along = Math.sqrt(Math.max(0, car.speed * car.speed - car.latV * car.latV));
@@ -199,7 +195,7 @@ function findGap(traffic: TrafficCar[], car: CarState): number | null {
     if (a.slot !== b.slot) continue;
     const ds = (a.s + b.s) / 2 - car.s;
     const mid = (a.d + b.d) / 2;
-    if (ds > -6 && ds < 35 && Math.abs(mid - car.d) < 1.1) return mid;
+    if (ds > -6 && ds < 25 + car.speed * 0.5 && Math.abs(mid - car.d) < 1.1) return mid;
   }
   return null;
 }

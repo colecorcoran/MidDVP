@@ -17,7 +17,7 @@ test('same inputs give the same state, and state survives JSON', () => {
   const a = createGame(7, ['p1']);
   let b = createGame(7, ['p1']);
   for (let i = 0; i < 1200; i++) {
-    const input = { ...gas, steer: Math.sin(i / 50), nitro: i % 200 === 0 };
+    const input = { ...gas, steer: Math.sin(i / 50), nitro: i % 200 < 60 };
     step(a, { p1: input }, road);
     step(b, { p1: input }, road);
     if (i === 600) b = JSON.parse(JSON.stringify(b));

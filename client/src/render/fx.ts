@@ -56,6 +56,9 @@ export class Rain {
     this.object.frustumCulled = false;
   }
 
+  /** 0..1: how far speed drags the drops into lines. */
+  stretch = 0;
+
   update(dt: number, camera: THREE.Camera, camVelocity: THREE.Vector3) {
     this.drift.y -= 17 * dt;
     this.drift.x += 2.5 * dt;
@@ -64,7 +67,7 @@ export class Rain {
     this.uniforms.uDrift.value.copy(this.drift);
     this.uniforms.uCamPos.value.copy(camera.position);
     // streaks lean with how fast the rain moves relative to the camera
-    this.uniforms.uStreak.value.set(2.5, -17, 0).addScaledVector(camVelocity, -0.55).multiplyScalar(0.032);
+    this.uniforms.uStreak.value.set(2.5, -17, 0).addScaledVector(camVelocity, -0.55 - this.stretch * 0.1).multiplyScalar(0.032 + this.stretch * 0.006);
   }
 }
 

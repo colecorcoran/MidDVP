@@ -373,41 +373,6 @@ export function buildCity(data: RoadData) {
   const nearMat = material(0.55);
   for (const list of cells.values()) group.add(instance(list, nearMat));
 
-  // downtown skyline and the CN Tower stay visible through the rain
-  const rand = seeded(9);
-  const [dx, dz] = data.landmarks.downtown;
-  const towers: number[][] = [];
-  for (let i = 0; i < 130; i++) {
-    const x = dx + (rand() - 0.5) * 1100;
-    const z = dz + (rand() - 0.5) * 600;
-    towers.push([x, 0, z, 25 + rand() * 30, 25 + rand() * 30, 60 + rand() * rand() * 230]);
-  }
-  const farMat = material(0.085);
-  group.add(instance(towers, farMat));
-
-  const [cx, cz] = data.landmarks.cnTower;
-  const dark = new THREE.MeshBasicMaterial({ color: 0x232c44, fog: false });
-  const band = new THREE.MeshBasicMaterial({ color: new THREE.Color(2.4, 0.35, 0.45), fog: false });
-  const part = (geometry: THREE.BufferGeometry, y: number, m: THREE.Material) => {
-    const mesh = new THREE.Mesh(geometry, m);
-    mesh.position.set(cx, y, cz);
-    group.add(mesh);
-  };
-  part(new THREE.CylinderGeometry(8, 20, 340, 8), 170, dark);
-  part(new THREE.CylinderGeometry(27, 18, 28, 20), 346, dark);
-  part(new THREE.CylinderGeometry(27.5, 27.5, 5, 20), 350, band);
-  part(new THREE.CylinderGeometry(4, 6, 100, 8), 410, dark);
-  part(new THREE.CylinderGeometry(11, 9, 12, 12), 448, dark);
-  part(new THREE.CylinderGeometry(1, 3, 100, 6), 503, dark);
-  const lights: number[] = [];
-  const colors: number[] = [];
-  for (let y = 20; y <= 555; y += 33) {
-    lights.push(cx, y, cz + 20);
-    colors.push(2, 0.3, 0.5);
-  }
-  const dots = glowPoints(lights, colors, 20, radialTexture(), 0.9);
-  (dots.material as THREE.PointsMaterial).fog = false;
-  group.add(dots);
   return group;
 }
 

@@ -15,13 +15,14 @@ const LensShader = {
     uSpeed: { value: 0 },
     uHit: { value: 0 },
     uAspect: { value: 1 },
+    uLines: { value: 0 },
   },
   vertexShader: /* glsl */ `
     varying vec2 vUv;
     void main() { vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }`,
   fragmentShader: /* glsl */ `
     uniform sampler2D tDiffuse;
-    uniform float uTime, uBoost, uSpeed, uHit, uAspect;
+    uniform float uTime, uBoost, uSpeed, uHit, uAspect, uLines;
     varying vec2 vUv;
     float hash(vec2 p) { return fract(sin(dot(p, vec2(41.3, 289.1))) * 43758.5453); }
 
@@ -44,7 +45,7 @@ const LensShader = {
       vec2 uv = vUv + drops(vUv, 9.0, 0.35, m1) + drops(vUv + 3.7, 17.0, 0.6, m2);
       vec2 c = uv - vec2(0.5, 0.48);
       float edge = dot(c, c);
-      float blur = (uBoost * 0.075 + max(uSpeed - 0.6, 0.0) * 0.02) * smoothstep(0.03, 0.35, edge);
+      float blur = (uBoost * 0.045 + max(uSpeed - 0.6, 0.0) * 0.02) * smoothstep(0.03, 0.35, edge);
       float ca = 0.0016 + uBoost * 0.006 + uHit * 0.012;
       vec3 col = vec3(0.0);
       for (int i = 0; i < 8; i++) {
@@ -53,6 +54,21 @@ const LensShader = {
       }
       col /= 8.0;
       col += (m1 + m2) * 0.025;
+      // speed particles tearing in from the edges
+      vec2 q = (vUv - vec2(0.5, 0.52)) * vec2(uAspect, 1.0);
+      float rad = length(q);
+      for (int layer = 0; layer < 2; layer++) {
+        float bins = layer == 0 ? 120.0 : 210.0;
+        float a = (atan(q.y, q.x) / 6.28318 + 0.5) * bins;
+        float id = floor(a) + float(layer) * 517.0;
+        float h = hash(vec2(id, 3.7));
+        float run = fract(h * 9.0 + uTime * (1.4 + h * 1.8) - rad * (1.1 - uLines * 0.55));
+        float thin = 1.0 - smoothstep(0.08, 0.5, abs(fract(a) - 0.5));
+        float streak = smoothstep(1.0 - 0.1 - uLines * 0.28, 1.0, run) * thin;
+        float on = step(1.0 - uLines * 0.55, hash(vec2(id, floor(uTime * 6.0 + h * 9.0))));
+        col += mix(vec3(0.5, 0.65, 0.95), vec3(0.35, 0.75, 1.5), uBoost) * streak * on * uLines
+          * smoothstep(0.42, 0.95, rad) * 0.28;
+      }
       col *= 1.0 - edge * 0.75;
       col = mix(col, col * vec3(1.6, 0.5, 0.45), uHit * smoothstep(0.05, 0.4, edge));
       col += vec3(0.02, 0.08, 0.16) * uBoost * smoothstep(0.1, 0.45, edge);
@@ -140,7 +156,16 @@ export class Stage {
     this.lens.uniforms.uAspect.value = w / h;
   }
 
-  render(time: number, boost: number, speed: number, hit: number) {
+  low = false;
+
+  setQuality(low: boolean) {
+    this.low = low;
+    this.renderer.setPixelRatio(low ? 1 : Math.min(window.devicePixelRatio, 1.5));
+    this.resize();
+  }
+
+  render(time: number, boost: number, speed: number, hit: number, lines: number) {
+    this.lens.uniforms.uLines.value = this.low ? lines * 0.4 : lines;
     const u = this.lens.uniforms;
     u.uTime.value = time;
     u.uBoost.value = boost;

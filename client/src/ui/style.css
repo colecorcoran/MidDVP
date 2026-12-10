@@ -34,7 +34,7 @@ body { font-family: "Avenir Next Condensed", "Roboto Condensed", "Arial Narrow",
 #nitro { position: absolute; left: 50%; bottom: 30px; transform: translateX(-50%); width: min(380px, 40vw); text-align: center; }
 #nitro-track { position: relative; height: 16px; margin-top: 8px; border: 1px solid rgba(160, 200, 255, 0.4); transform: skewX(-18deg); background: rgba(5, 10, 24, 0.6); }
 #nitro-fill { position: absolute; inset: 2px; transform-origin: left; background: linear-gradient(90deg, #1760ff, var(--cyan), #e9fbff); }
-#nitro-min { position: absolute; top: 0; bottom: 0; left: 25%; width: 1px; background: rgba(255, 255, 255, 0.45); }
+#nitro-min { display: none; }
 #nitro.ready #nitro-track { box-shadow: 0 0 18px rgba(82, 216, 255, 0.75); border-color: var(--cyan); }
 #nitro.ready .label { color: var(--cyan); }
 #nitro.boost #nitro-track { box-shadow: 0 0 30px var(--cyan); }

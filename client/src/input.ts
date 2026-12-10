@@ -1,7 +1,7 @@
 // Keyboard and gamepad -> plain InputFrame. The simulation never sees devices.
 import type { InputFrame } from '@middvp/shared';
 
-export type Action = 'start' | 'pause' | 'restart' | 'camera' | 'mute';
+export type Action = 'start' | 'pause' | 'restart' | 'camera' | 'mute' | 'quality';
 
 const ACTIONS: Record<string, Action> = {
   Enter: 'start',
@@ -10,11 +10,11 @@ const ACTIONS: Record<string, Action> = {
   KeyR: 'restart',
   KeyC: 'camera',
   KeyM: 'mute',
+  KeyQ: 'quality',
 };
 
 export class Input {
   private readonly held = new Set<string>();
-  private nitroTapped = false;
   private padWas: boolean[] = [];
 
   constructor(private readonly onAction: (a: Action) => void) {
@@ -22,7 +22,6 @@ export class Input {
       if (e.code.startsWith('Arrow') || e.code === 'Space') e.preventDefault();
       if (e.repeat) return;
       this.held.add(e.code);
-      if (e.code === 'Space' || e.code.startsWith('Shift')) this.nitroTapped = true;
       const action = ACTIONS[e.code];
       if (action) this.onAction(action);
     });
@@ -50,7 +49,7 @@ export class Input {
     let throttle = key('KeyW', 'ArrowUp');
     let brake = key('KeyS', 'ArrowDown');
     let steer = key('KeyD', 'ArrowRight') - key('KeyA', 'ArrowLeft');
-    let nitro = this.nitroTapped || key('Space', 'ShiftLeft', 'ShiftRight') === 1;
+    let nitro = key('ShiftLeft', 'ShiftRight') === 1;
     const pad = this.pad();
     if (pad) {
       const x = pad.axes[0] ?? 0;
@@ -59,7 +58,6 @@ export class Input {
       brake = Math.max(brake, pad.buttons[6]?.value ?? 0);
       nitro ||= !!(pad.buttons[0]?.pressed || pad.buttons[1]?.pressed);
     }
-    this.nitroTapped = false;
     return { throttle, brake, steer, nitro };
   }
 }

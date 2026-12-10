@@ -17,9 +17,11 @@ import { loadRoadData, type RoadData } from './data.ts';
 import { Input, type Action } from './input.ts';
 import { PlayerCar, TrafficFleet } from './render/cars.ts';
 import { Particles, Rain } from './render/fx.ts';
+import { Skyline } from './render/skyline.ts';
+import { Trails } from './render/trails.ts';
 import { MAX_LIGHTS, buildCarriageway, roadUniforms, type RoadUniforms } from './render/road.ts';
 import { buildBridges, buildCity, buildSigns, buildSky, buildValley } from './render/scenery.ts';
-import { shared } from './render/shaders.ts';
+import { LAMP_D, LAMP_HEIGHT, LAMP_SPACING, shared } from './render/shaders.ts';
 import { Stage } from './render/stage.ts';
 import { Hud } from './ui/hud.ts';
 
@@ -52,8 +54,14 @@ function start(data: RoadData) {
   );
 
   const player = new PlayerCar(0xc8141c);
+  const trails = new Trails();
+  const skyline = new Skyline(data.landmarks);
+  scene.add(trails.object, trails.streaks.object, skyline.group);
+  let low = false;
   const fleet = new TrafficFleet();
   const rain = new Rain();
+  const flames = new Particles(260, 0.38, 0, 0.2);
+  scene.add(flames.object);
   const spray = new Particles(900, 0.9, 5, 0.55);
   const sparks = new Particles(200, 0.22, 14, 0.5);
   scene.add(player.group, fleet.group, rain.object, spray.object, sparks.object);
@@ -114,6 +122,10 @@ function start(data: RoadData) {
         mode = 'racing';
         hud.showDrive();
       }
+    } else if (action === 'quality') {
+      low = !low;
+      stage.setQuality(low);
+      hud.popup(low ? 'QUALITY: LOW' : 'QUALITY: HIGH', '', 'minor');
     } else if (action === 'camera') cameraMode = (cameraMode + 1) % 3;
     else if (action === 'mute') sound.toggleMute();
   };
@@ -247,7 +259,9 @@ function start(data: RoadData) {
     player.update(renderTime, braking, car.boosting, steerVisual, car.speed, car.hitTimer > 0);
 
     // --- camera ---
-    boostBlend += ((car.boosting ? 1 : 0) - boostBlend) * Math.min(1, dt * 5);
+    boostBlend = car.boost;
+    // how wild the trails and particles get
+    const fx = title ? 0 : Math.min(1.4, Math.pow(Math.max(0, car.speed - 32) / 55, 1.2) + car.boost * 0.5);
     shake = Math.max(0, shake - dt * 1.8);
     hitFlash = Math.max(0, hitFlash - dt * 2);
     camD += (d - camD) * Math.min(1, dt * 7);
@@ -292,6 +306,7 @@ function start(data: RoadData) {
     const lights: Light[] = [];
     const southLights: Light[] = [];
     fleet.begin();
+    trails.streaks.begin();
     for (const t of trafficInRange(seed, time, s - (title ? 400 : 90), s + 480, road.length)) {
       if (title && Math.abs(t.s - s) < 30) continue;
       const y = pose(road, t.s, t.d, 0, point);
@@ -300,6 +315,10 @@ function start(data: RoadData) {
       const side = kind.width / 2 - 0.36;
       lights.push([t.s - kind.length / 2, t.d - side, 0.8, 0.14, 1.3, 0.03, 0.04]);
       lights.push([t.s - kind.length / 2, t.d + side, 0.8, 0.14, 1.3, 0.03, 0.04]);
+      const streak = Math.max(0, car.speed - TRAFFIC_SPEED - 12) * 0.16 * fx;
+      if (!low && streak > 0.5 && Math.abs(t.s - s) < 140) {
+        for (const k of [-side, side]) trails.streaks.add(road, t.s - kind.length / 2, t.d + k, 0.78, -streak, 1.6, 0.06, 0.05);
+      }
       if (Math.abs(t.s - s) < 45) emitSpray(road, t.s - kind.length / 2, t.d, TRAFFIC_SPEED, 0.35);
     }
 
@@ -308,9 +327,21 @@ function start(data: RoadData) {
     for (const t of trafficInRange(seed + 77, time, here - 420, here + 160, south.length)) {
       const y = pose(south, t.s, t.d, 0, point);
       fleet.add(t.kind, t.color, point.x, point.y, point.z, y, Math.atan(f.slope));
+      const flare = fx * car.speed * 0.09;
+      if (!low && flare > 0.6 && Math.abs(t.s - here) < 140) {
+        trails.streaks.add(south, t.s + TRAFFIC_KINDS[t.kind].length / 2, t.d, 0.65, flare, 0.9, 1.0, 1.3);
+      }
       southLights.push([t.s + TRAFFIC_KINDS[t.kind].length / 2, t.d, 0.7, 0.7, 0.9, 1.0, 1.2]);
     }
     fleet.end();
+    // street lamps smear into lines
+    const smear = fx * car.speed * 0.08;
+    if (!low && smear > 1) {
+      for (let k = Math.ceil((s - 20) / LAMP_SPACING); k * LAMP_SPACING < s + 260; k++) {
+        trails.streaks.add(road, k * LAMP_SPACING, LAMP_D, LAMP_HEIGHT - 0.15, -smear, 1.6, 0.8, 0.25);
+      }
+    }
+    trails.streaks.end();
 
     // own tail lights and boost glow shine on the road too
     for (const side of [-0.6, 0.6]) {
@@ -330,6 +361,23 @@ function start(data: RoadData) {
     southUniforms.uHead.value.set(0, 0, 0, 0);
 
     // --- effects ---
+    const tail = Math.min(1, fx * 1.3);
+    trails.update(player.group, time, title ? 0 : tail, car.boost, low);
+    rain.stretch = low ? 0 : Math.min(1, fx);
+    // flame trail and sparks under nitro
+    if (car.boost > 0.2 && driving) {
+      const n = low ? 1 : 4;
+      for (let i = 0; i < n; i++) {
+        point.set((i % 2 ? 0.5 : -0.5), 0.4, -2.4).applyMatrix4(player.group.matrixWorld);
+        velocity.copy(camVelocity).multiplyScalar(0.72);
+        flames.emit(point, velocity, 1.2, 0.06, 0.22, 0.9);
+        if (Math.random() < 0.12) {
+          velocity.y += 2;
+          sparks.emit(point, velocity, 9, 3, 2.2, 1);
+        }
+      }
+    }
+    flames.update(dt);
     if (car.speed > 8 && !title) emitSpray(road, s - 1.6, d, car.speed, 1);
     spray.update(dt);
     sparks.update(dt);
@@ -337,7 +385,8 @@ function start(data: RoadData) {
 
     sound.update(car.speed, throttleNow, car.boosting, driving);
     if (mode !== 'title') hud.update(car);
-    stage.render(renderTime, boostBlend, car.speed / MAX_SPEED, hitFlash);
+    stage.render(renderTime, boostBlend, car.speed / MAX_SPEED, hitFlash, mode === 'paused' || title ? 0 : Math.min(1, fx));
+    skyline.update(camera, road, s, renderTime, dt);
   }
 
   function emitSpray(r: Road, s: number, d: number, speed: number, strength: number) {
