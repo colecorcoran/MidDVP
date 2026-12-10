@@ -1,4 +1,4 @@
-// The whole game rules: state + inputs + road -> next state. No rendering, no randomness outside the seed.
+// The whole game rules: state + inputs + road + traffic -> next state. No rendering.
 import {
   BOOST_SPEED,
   DT,
@@ -8,11 +8,16 @@ import {
   PLAYER_LENGTH,
   PLAYER_WIDTH,
   SHOULDER_L,
+  laneCenter,
 } from './constants.ts';
 import type { Road, RoadFrame } from './road.ts';
-import { TRAFFIC_KINDS, TRAFFIC_SPEED, trafficInRange, type TrafficCar } from './traffic.ts';
+import { TRAFFIC_KINDS, isHeavy, type TrafficCar, type TrafficSim } from './traffic.ts';
 import type { CarState, GameState, InputFrame, SimEventType } from './types.ts';
 
+const CHAIN_TIME = 3;
+/** Widest gap between two vehicles that still counts as splitting them. */
+const SPLIT_GAP = 3.7;
+const NEAR_GAP = 1.1;
 
 /** Cars start parked side by side in the lay-by on the right shoulder. */
 export function createGame(seed: number, playerIds: string[], road: Road, firstSlot = 0): GameState {
@@ -24,20 +29,22 @@ export function createGame(seed: number, playerIds: string[], road: Road, firstS
       d: road.rightEdge(road.startS) + 1.3 + (i + firstSlot) * 2.2,
       speed: 0,
       latV: 0,
-      nitro: 0.35,
-      bestChain: 0,
-      cash: 0,
+      nitro: 0,
       boosting: false,
       boost: 0,
-      splitting: false,
-      lastSplitId: 0,
-      combo: 0,
-      comboTimer: 0,
-      score: 0,
+      slipstream: false,
+      chain: 0,
+      chainTimer: 0,
+      chainCash: 0,
+      bestChain: 0,
+      cash: 0,
       splits: 0,
       hits: 0,
       hitTimer: 0,
-      lastNearId: 0,
+      crashTimer: 0,
+      crashSpeed: 0,
+      used: [],
+      underdog: false,
       time: 0,
       topSpeed: 0,
       finished: false,
@@ -47,24 +54,34 @@ export function createGame(seed: number, playerIds: string[], road: Road, firstS
 }
 
 const clamp = (v: number, lo: number, hi: number) => (v < lo ? lo : v > hi ? hi : v);
-const NO_INPUT: InputFrame = { throttle: 0, brake: 0, steer: 0, nitro: false };
+const NO_INPUT: InputFrame = { throttle: 0, brake: 0, steer: 0, nitro: false, reset: false };
 const frame = {} as RoadFrame;
 
 /** Advance the game by one fixed tick, in place. */
-export function step(state: GameState, inputs: Record<string, InputFrame>, road: Road): void {
+export function step(state: GameState, inputs: Record<string, InputFrame>, road: Road, traffic: TrafficSim): void {
   state.tick++;
   state.events.length = 0;
-  const time = state.tick * DT;
-  for (const id in state.cars) {
-    stepCar(state, state.cars[id], inputs[id] ?? NO_INPUT, road, time);
-  }
+  traffic.advanceTo(state.tick);
+  for (const id in state.cars) stepCar(state, state.cars[id], inputs[id] ?? NO_INPUT, road, traffic);
 }
 
-function stepCar(state: GameState, car: CarState, input: InputFrame, road: Road, time: number) {
+function stepCar(state: GameState, car: CarState, input: InputFrame, road: Road, traffic: TrafficSim) {
   const emit = (type: SimEventType, value = 0) => state.events.push({ type, carId: car.id, value });
   const finished = car.finished;
-  if (finished) input = { throttle: 0, brake: 0.35, steer: 0, nitro: false };
+  if (finished) input = { throttle: 0, brake: 0.35, steer: 0, nitro: false, reset: false };
   else car.time += DT;
+  const gain = car.underdog ? 1.3 : 1;
+
+  // a crash plays out for half a second, then the car is put back in a clear lane
+  if (car.crashTimer > 0) {
+    car.crashTimer = Math.max(0, car.crashTimer - DT);
+    car.s += car.speed * DT;
+    car.boosting = false;
+    car.boost = 0;
+    if (car.crashTimer === 0) respawn(car, road, traffic, car.crashSpeed);
+    return;
+  }
+  if (input.reset && !finished) respawn(car, road, traffic, Math.min(car.speed, 30));
 
   // --- nitro: burns only while held ---
   const wasBoosting = car.boosting;
@@ -83,15 +100,13 @@ function stepCar(state: GameState, car: CarState, input: InputFrame, road: Road,
   accel -= input.brake * 38;
   car.speed = clamp(car.speed + accel * DT, 0, BOOST_SPEED);
 
-  // --- steering (wet road: a touch of lag) ---
+  const nearby = traffic.near(car.s - 25, car.s + 40 + car.speed);
+
+  // --- steering (wet road: a touch of lag, more grip the faster you go) ---
   const grip = Math.min(1, car.speed / 14);
   let wantLat = input.steer * (5.5 + Math.min(car.speed, 105) * 0.07) * grip;
-
-  const traffic = trafficInRange(state.seed, time, car.s - 20, car.s + 90, road.length);
-
-  // gentle assist: when lined up with a gap between two cars, ease into the middle
-  const gap = findGap(traffic, car);
-  if (gap !== null && Math.abs(input.steer) < 0.35 && car.speed > TRAFFIC_SPEED) {
+  const gap = findGap(nearby, car);
+  if (gap !== null && Math.abs(input.steer) < 0.35 && car.speed > 30) {
     const help = 2.2 + car.speed * 0.025;
     wantLat += clamp((gap - car.d) * (3 + car.speed * 0.03), -help, help);
   }
@@ -113,88 +128,137 @@ function stepCar(state: GameState, car: CarState, input: InputFrame, road: Road,
     car.speed *= 1 - 0.12 * DT;
   }
 
-  // --- traffic: hits, splits, near misses ---
+  // --- traffic: contact, splits, near misses, slipstream ---
   car.hitTimer = Math.max(0, car.hitTimer - DT);
-  let left: TrafficCar | null = null;
-  let right: TrafficCar | null = null;
-  for (const t of traffic) {
+  car.slipstream = false;
+  for (const t of nearby) {
     const kind = TRAFFIC_KINDS[t.kind];
     const ds = t.s - car.s;
     const dd = t.d - car.d;
     const reach = (kind.length + PLAYER_LENGTH) / 2;
     const width = (kind.width + PLAYER_WIDTH) / 2;
-    if (Math.abs(ds) < reach && Math.abs(dd) < width && car.hitTimer === 0) {
+
+    if (Math.abs(ds) < reach && Math.abs(dd) < width && car.hitTimer === 0 && !finished) {
       const sideSwipe = Math.abs(t.d - prevD) >= width;
+      const closing = car.speed - t.speed;
+      car.hits++;
+      if (car.chainCash > 0) emit('lost', car.chainCash);
+      car.chain = 0;
+      car.chainCash = 0;
+      car.hitTimer = 1.4;
+      car.boosting = false;
+      if (!sideSwipe && closing > 16) {
+        emit('crash', closing);
+        car.crashTimer = 0.5;
+        car.crashSpeed = Math.max(t.speed + 5, car.speed * 0.75);
+        car.speed = t.speed * 0.6;
+        car.latV = 0;
+        return;
+      }
       if (sideSwipe) {
-        const away = Math.sign(prevD - t.d);
+        const away = Math.sign(prevD - t.d) || 1;
         car.d = t.d + away * (width + 0.05);
         car.latV = away * 5;
-        car.speed *= 0.88;
+        car.speed *= 0.92;
       } else {
-        car.speed = Math.min(car.speed, TRAFFIC_SPEED * 0.8);
+        car.speed = Math.min(car.speed, t.speed * 0.9);
         car.latV = (dd > 0 ? -1 : 1) * 6;
       }
-      car.hitTimer = 1.4;
-      car.hits++;
-      car.combo = 0;
-      car.boosting = false;
-      car.nitro = Math.max(0, car.nitro - 0.15);
-      emit('hit', sideSwipe ? 0.5 : 1);
+      emit('hit', sideSwipe ? 0.4 : 0.8);
     }
-    if (Math.abs(ds) < reach && car.hitTimer === 0) {
-      if (dd <= -width && dd > -2.9) left = t;
-      if (dd >= width && dd < 2.9) right = t;
-      if (
-        Math.abs(dd) < width + 0.7 &&
-        ds < 0 &&
-        t.id !== car.lastNearId &&
-        car.speed > TRAFFIC_SPEED + 12
-      ) {
-        car.lastNearId = t.id;
-        car.nitro = Math.min(1, car.nitro + 0.035);
-        car.score += 50;
-        emit('nearmiss', 50);
+
+    if (isHeavy(t.kind) && ds > reach && ds < reach + 24 && Math.abs(dd) < 1.4 && car.speed > 15 && !finished) {
+      car.slipstream = true;
+      car.nitro = Math.min(1, car.nitro + 0.07 * gain * DT);
+    }
+
+    // did we just draw level with this one?
+    const closing = car.speed - t.speed;
+    if (ds <= 0 && ds + closing * DT > 0 && closing > 8 && !finished && car.hitTimer === 0 && !car.used.includes(t.id)) {
+      const clear = Math.abs(dd) - width;
+      const mate = nearby.find((o) => {
+        const od = o.d - car.d;
+        return (
+          o !== t &&
+          od * dd < 0 &&
+          Math.abs(o.s - car.s) < (TRAFFIC_KINDS[o.kind].length + PLAYER_LENGTH) / 2 + 3 &&
+          Math.abs(od - dd) - (TRAFFIC_KINDS[o.kind].width + kind.width) / 2 < SPLIT_GAP
+        );
+      });
+      const kmh = car.speed * 3.6;
+      if (mate) {
+        reward(car, 'split', 40 + kmh * 0.4, emit);
+        car.splits++;
+        car.nitro = Math.min(1, car.nitro + 0.28 * gain);
+        car.used.push(t.id, mate.id);
+      } else if (clear >= 0 && clear < NEAR_GAP) {
+        reward(car, 'nearmiss', 12 + kmh * 0.1, emit);
+        car.nitro = Math.min(1, car.nitro + 0.08 * gain);
+        car.used.push(t.id);
       }
+      if (car.used.length > 8) car.used.splice(0, car.used.length - 8);
     }
   }
 
-  const fast = car.speed > TRAFFIC_SPEED + 6;
-  car.splitting = !finished && fast && left !== null && right !== null;
-  if (car.splitting) {
-    if (!car.boosting) car.nitro = Math.min(1, car.nitro + 0.5 * DT);
-    if (left!.slot !== car.lastSplitId) {
-      car.lastSplitId = left!.slot;
-      car.combo++;
-      car.comboTimer = 6;
-      car.splits++;
-      const points = 250 * Math.min(car.combo, 8);
-      car.score += points;
-      if (!car.boosting) car.nitro = Math.min(1, car.nitro + 0.2);
-      emit('split', points);
-    }
-  }
-  car.comboTimer = Math.max(0, car.comboTimer - DT);
-  if (car.comboTimer === 0) car.combo = 0;
+  // --- the chain banks once things have been quiet ---
+  car.chainTimer = Math.max(0, car.chainTimer - DT);
+  if (car.chain && car.chainTimer === 0) bank(car, emit);
 
   if (!finished) {
-    car.score += car.speed * DT * (car.boosting ? 2 : 1);
     car.topSpeed = Math.max(car.topSpeed, car.speed);
     if (car.s >= road.finishS) {
+      bank(car, emit);
       car.finished = true;
       emit('finish', car.time);
     }
   }
 }
 
+type Emit = (type: SimEventType, value?: number) => void;
+
+function reward(car: CarState, type: 'split' | 'nearmiss', base: number, emit: Emit) {
+  car.chain++;
+  car.chainTimer = CHAIN_TIME;
+  car.bestChain = Math.max(car.bestChain, car.chain);
+  const cash = Math.round(base * chainMultiplier(car.chain));
+  car.chainCash += cash;
+  emit(type, cash);
+}
+
+export const chainMultiplier = (chain: number) => Math.min(3, 1 + 0.25 * Math.max(0, chain - 1));
+
+function bank(car: CarState, emit: Emit) {
+  if (car.chainCash > 0) {
+    car.cash += car.chainCash;
+    emit('bank', car.chainCash);
+  }
+  car.chain = 0;
+  car.chainCash = 0;
+}
+
+/** Put the car back in the nearest lane with room, keeping most of its speed. */
+function respawn(car: CarState, road: Road, traffic: TrafficSim, speed: number) {
+  const nearby = traffic.near(car.s - 30, car.s + 120);
+  const count = Math.floor(road.frame(car.s, frame).lanes + 0.15);
+  const lanes = Array.from({ length: count }, (_, i) => laneCenter(i)).sort((a, b) => Math.abs(a - car.d) - Math.abs(b - car.d));
+  const room = (d: number) =>
+    nearby.every((t) => Math.abs(t.d - d) > 2.5 || t.s < car.s - 14 || t.s > car.s + 30 + speed * 0.5);
+  car.d = lanes.find(room) ?? lanes[0];
+  car.speed = speed;
+  car.latV = 0;
+  car.hitTimer = 1.8;
+}
+
 /** Lateral centre of the nearest side-by-side gap ahead that the car is lined up with. */
-function findGap(traffic: TrafficCar[], car: CarState): number | null {
-  for (let i = 0; i < traffic.length - 1; i++) {
-    const a = traffic[i];
-    const b = traffic[i + 1];
-    if (a.slot !== b.slot) continue;
-    const ds = (a.s + b.s) / 2 - car.s;
-    const mid = (a.d + b.d) / 2;
-    if (ds > -6 && ds < 25 + car.speed * 0.5 && Math.abs(mid - car.d) < 1.1) return mid;
+function findGap(nearby: TrafficCar[], car: CarState): number | null {
+  for (const a of nearby) {
+    const ds = a.s - car.s;
+    if (ds < -6 || ds > 25 + car.speed * 0.5 || a.d > car.d) continue;
+    for (const b of nearby) {
+      if (b.d - a.d < 3 || b.d - a.d > 5.2 || Math.abs(b.s - a.s) > 5) continue;
+      const mid = (a.d + b.d) / 2;
+      if (Math.abs(mid - car.d) < 1.1) return mid;
+    }
   }
   return null;
 }

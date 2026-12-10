@@ -48,6 +48,13 @@ const SHAPES: Record<string, Shape> = {
     length: 5.4,
     wheelR: 0.4,
   },
+  bus: {
+    body: [[-5.7, 0.55], [5.6, 0.55], [5.75, 1.4], [5.55, 3.2], [-5.7, 3.2]],
+    cabin: [[-5.2, 2.65], [5.3, 2.65], [5.45, 1.75], [-5.2, 1.75]],
+    width: 2.35,
+    length: 11.5,
+    wheelR: 0.5,
+  },
   truck: {
     body: [[3.3, 0.7], [5.4, 0.7], [5.5, 1.7], [5.1, 2.9], [3.3, 2.95]],
     cabin: [[4.5, 2.75], [5.16, 2.75], [5.46, 1.75], [4.5, 1.75]],
@@ -77,7 +84,7 @@ const box = (w: number, h: number, d: number, x: number, y: number, z: number) =
 
 function parts(shape: Shape, truck = false) {
   const body: THREE.BufferGeometry[] = [extrude(shape.body, shape.width, 0.14)];
-  const glass: THREE.BufferGeometry[] = [extrude(shape.cabin, shape.width - 0.18, 0.1)];
+  const glass: THREE.BufferGeometry[] = [extrude(shape.cabin, shape.width + (shape.length === 11.5 ? 0.04 : -0.18), 0.1)];
   if (shape.roof) {
     const [a, b, y] = shape.roof;
     body.push(box(shape.width - 0.26, 0.07, b - a, 0, y, (a + b) / 2));
@@ -232,6 +239,9 @@ export class TrafficFleet {
   private readonly glowPos = new Float32Array(MAX_PER_KIND * 4 * 4 * 3);
   private readonly glowCol = new Float32Array(MAX_PER_KIND * 4 * 4 * 3);
   private glowCount = 0;
+  private readonly amberPos = new Float32Array(600 * 3);
+  private readonly amber: THREE.Points;
+  private amberCount = 0;
   private readonly dummy = new THREE.Object3D();
   private readonly color = new THREE.Color();
   private readonly v = new THREE.Vector3();
@@ -240,7 +250,7 @@ export class TrafficFleet {
     const m = materials();
     const tailMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(4, 0.08, 0.1) });
     const headMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(2.6, 2.7, 3) });
-    for (const name of ['sedan', 'suv', 'van', 'truck']) {
+    for (const name of ['sedan', 'suv', 'van', 'truck', 'bus']) {
       const g = parts(SHAPES[name], name === 'truck');
       const meshes = (
         [
@@ -268,14 +278,25 @@ export class TrafficFleet {
     );
     this.glow.frustumCulled = false;
     this.group.add(this.glow);
+    // blinkers and brake flares get their own, brighter dots
+    const ag = new THREE.BufferGeometry();
+    ag.setAttribute('position', new THREE.BufferAttribute(this.amberPos, 3));
+    this.amber = new THREE.Points(
+      ag,
+      new THREE.PointsMaterial({ size: 1.5, map: radialTexture(), color: new THREE.Color(7, 2.8, 0.1), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }),
+    );
+    this.amber.frustumCulled = false;
+    this.group.add(this.amber);
   }
 
   begin() {
     for (const k of this.kinds) k.n = 0;
     this.glowCount = 0;
+    this.amberCount = 0;
   }
 
-  add(kind: number, color: number, x: number, y: number, z: number, yaw: number, pitch: number) {
+  /** signal: which blinker is lit right now (-1 left, 1 right, 0 none). */
+  add(kind: number, color: number, x: number, y: number, z: number, yaw: number, pitch: number, braking = false, signal = 0) {
     const k = this.kinds[kind];
     if (k.n >= MAX_PER_KIND) return;
     this.dummy.position.set(x, y, z);
@@ -288,7 +309,7 @@ export class TrafficFleet {
     const half = TRAFFIC_KINDS[kind].length / 2;
     const side = TRAFFIC_KINDS[kind].width / 2 - 0.36;
     for (const [lz, ly, r, g, b] of [
-      [-half - 0.1, k.tailY, 1, 0.04, 0.06],
+      [-half - 0.1, k.tailY, braking ? 3.5 : 1, 0.04, 0.06],
       [half + 0.1, k.headY, 0.65, 0.7, 0.8],
     ]) {
       for (const s of [-side, side]) {
@@ -296,6 +317,14 @@ export class TrafficFleet {
         this.v.toArray(this.glowPos, this.glowCount * 3);
         this.glowCol.set([r, g, b], this.glowCount * 3);
         this.glowCount++;
+      }
+    }
+    // the model's local +x is the driver's left
+    if (signal) {
+      for (const lz of [-half - 0.15, half + 0.15]) {
+        if (this.amberCount >= 600) break;
+        this.v.set(-signal * (side + 0.3), k.tailY + 0.05, lz).applyMatrix4(this.dummy.matrix);
+        this.v.toArray(this.amberPos, this.amberCount++ * 3);
       }
     }
   }
@@ -308,6 +337,8 @@ export class TrafficFleet {
       }
       if (k.paint.instanceColor) k.paint.instanceColor.needsUpdate = true;
     }
+    this.amber.geometry.setDrawRange(0, this.amberCount);
+    this.amber.geometry.attributes.position.needsUpdate = true;
     this.glow.geometry.setDrawRange(0, this.glowCount);
     this.glow.geometry.attributes.position.needsUpdate = true;
     this.glow.geometry.attributes.color.needsUpdate = true;

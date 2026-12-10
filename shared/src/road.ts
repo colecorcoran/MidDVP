@@ -73,6 +73,11 @@ export class Road {
     return out;
   }
 
+  laneCount(s: number): number {
+    const i = Math.min(this.count - 1, Math.max(0, Math.round(s / this.spacing)));
+    return this.data[i * 4 + 3];
+  }
+
   rightEdge(s: number): number {
     const i = Math.min(this.count - 1, Math.max(0, Math.round(s / this.spacing)));
     return LEFT_EDGE + this.data[i * 4 + 3] * LANE_W;

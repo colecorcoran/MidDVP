@@ -6,6 +6,7 @@ export interface InputFrame {
   brake: number; // 0..1
   steer: number; // -1 left .. 1 right
   nitro: boolean;
+  reset: boolean;
 }
 
 export interface CarState {
@@ -19,25 +20,29 @@ export interface CarState {
   boosting: boolean;
   /** Boost ramps in and out, 0..1. */
   boost: number;
-  splitting: boolean;
-  /** Traffic pair already rewarded, so one gap pays once. */
-  lastSplitId: number;
-  combo: number;
-  comboTimer: number;
-  score: number;
+  slipstream: boolean;
+  /** Splits and near misses in a row, and the cash riding on them. */
+  chain: number;
+  chainTimer: number;
+  chainCash: number;
+  bestChain: number;
+  cash: number;
   splits: number;
   hits: number;
   /** While positive the car cannot be hit again. */
   hitTimer: number;
-  lastNearId: number;
+  crashTimer: number;
+  crashSpeed: number;
+  /** Traffic already rewarded, so one pass pays once. */
+  used: number[];
+  /** In last place: nitro fills a little faster. */
+  underdog: boolean;
   time: number;
   topSpeed: number;
-  bestChain: number;
-  cash: number;
   finished: boolean;
 }
 
-export type SimEventType = 'split' | 'nearmiss' | 'hit' | 'scrape' | 'boost' | 'finish';
+export type SimEventType = 'split' | 'nearmiss' | 'hit' | 'crash' | 'scrape' | 'boost' | 'bank' | 'lost' | 'finish';
 
 export interface SimEvent {
   type: SimEventType;

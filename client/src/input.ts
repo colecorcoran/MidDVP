@@ -15,6 +15,7 @@ const ACTIONS: Record<string, Action> = {
 
 export class Input {
   private readonly held = new Set<string>();
+  private resetTapped = false;
   private padWas: boolean[] = [];
 
   constructor(private readonly onAction: (a: Action) => void) {
@@ -22,6 +23,7 @@ export class Input {
       if (e.code.startsWith('Arrow') || e.code === 'Space') e.preventDefault();
       if (e.repeat) return;
       this.held.add(e.code);
+      if (e.code === 'KeyR') this.resetTapped = true;
       const action = ACTIONS[e.code];
       if (action) this.onAction(action);
     });
@@ -58,6 +60,8 @@ export class Input {
       brake = Math.max(brake, pad.buttons[6]?.value ?? 0);
       nitro ||= !!(pad.buttons[0]?.pressed || pad.buttons[1]?.pressed);
     }
-    return { throttle, brake, steer, nitro };
+    const reset = this.resetTapped;
+    this.resetTapped = false;
+    return { throttle, brake, steer, nitro, reset };
   }
 }

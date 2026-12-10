@@ -1,7 +1,8 @@
 import './style.css';
-import { type CarState, type Road } from '@middvp/shared';
+import { chainMultiplier, type CarState, type Road } from '@middvp/shared';
 import type { RoadData } from '../data.ts';
 
+const money = (v: number) => `$${Math.round(v).toLocaleString('en-CA')}`;
 const ARC = 'M 45 165 A 85 85 0 1 1 165 165';
 
 const formatTime = (t: number) => `${Math.floor(t / 60)}:${(t % 60).toFixed(1).padStart(4, '0')}`;
@@ -21,7 +22,7 @@ export class Hud {
     this.root.innerHTML = `
       <div id="drive" class="hidden">
         <div id="top-left"><div class="label" id="clock">1:00 AM · DVP Southbound</div><div id="timer">0:00.0</div></div>
-        <div id="top-right"><div class="label">Score</div><div id="score">0</div><div id="splits"></div></div>
+        <div id="top-right"><div class="label">Cash</div><div id="score">$0</div><div id="chain"></div><div id="splits"></div></div>
         <div id="progress"><div class="label" id="distance"></div><div id="bar"><div id="bar-fill"></div></div><div id="next"></div></div>
         <canvas id="map" width="150" height="230"></canvas>
         <div id="nitro"><div class="label" id="nitro-label">Nitro</div><div id="nitro-track"><div id="nitro-fill"></div><div id="nitro-min"></div></div></div>
@@ -32,7 +33,7 @@ export class Hud {
           </svg>
           <div class="num" id="speed">0</div><div class="unit label">km/h</div>
         </div>
-        <div id="splitting" class="hidden">SPLITTING</div>
+        <div id="splitting" class="hidden">SLIPSTREAM</div>
         <div id="popup"></div>
         <div id="countdown"></div>
       </div>
@@ -89,16 +90,17 @@ export class Hud {
     const done = (car.s - this.road.startS) / (total - this.road.startS);
     el.clock.textContent = `1:00 AM · DVP Southbound · ${this.section(car.s)}`;
     el.timer.textContent = formatTime(car.time);
-    el.score.textContent = Math.round(car.score).toLocaleString('en-CA');
-    el.splits.textContent = `${car.splits} SPLITS${car.combo > 1 ? ` · x${car.combo} CHAIN` : ''}`;
+    el.score.textContent = money(car.cash);
+    el.chain.textContent = car.chain ? `+${money(car.chainCash)} · x${chainMultiplier(car.chain)}` : '';
+    el.splits.textContent = `${car.splits} SPLITS`;
     el.speed.textContent = String(Math.round(car.speed * 3.6));
     this.arc.style.strokeDashoffset = `${this.arcLength * (1 - Math.min(1, car.speed / 106))}`;
     this.arc.style.stroke = car.boosting ? '#e9fbff' : car.speed > 66 ? '#ffab45' : '#52d8ff';
     el['nitro-fill'].style.transform = `scaleX(${car.nitro})`;
     const ready = !car.boosting && car.nitro >= 0.05;
     el.nitro.className = car.boosting ? 'boost' : ready ? 'ready' : '';
-    el['nitro-label'].textContent = car.boosting ? 'Boost!' : ready ? 'Nitro ready · hold Shift' : 'Split lanes to fill nitro';
-    el.splitting.classList.toggle('hidden', !car.splitting);
+    el['nitro-label'].textContent = car.boosting ? 'Boost!' : ready ? 'Nitro ready · hold Shift' : 'Split · near miss · slipstream';
+    el.splitting.classList.toggle('hidden', !car.slipstream);
     el['bar-fill'].style.transform = `scaleX(${Math.max(0, Math.min(1, done))})`;
     el.distance.textContent = `${Math.max(0, (total - car.s) / 1000).toFixed(1)} km to Richmond St`;
     const next = this.data.exits.find((e) => e.s > car.s && e.s <= this.road.finishS);
@@ -167,7 +169,7 @@ export class Hud {
         <kbd>S / ↓</kbd><span>Brake</span>
         <kbd>A D / ← →</kbd><span>Steer</span>
         <kbd>Shift (hold)</kbd><span>Nitro</span>
-        <kbd>C · R · P · M · Q</kbd><span>Camera · restart · pause · mute · quality</span>
+        <kbd>R · C · P · M · Q</kbd><span>Reset car · camera · pause · mute · quality</span>
       </div>
       <div class="cta">PRESS ENTER TO DRIVE</div>`);
   }
@@ -178,7 +180,7 @@ export class Hud {
   }
 
   showPause() {
-    this.screen(`<h1>Paused</h1><h2>Press P to keep driving · R to restart</h2>`);
+    this.screen(`<h1>Paused</h1><h2>Press P to keep driving · R to reset your car</h2>`);
   }
 
   onRestart = () => {};
@@ -194,7 +196,7 @@ export class Hud {
         ${stat('Top speed', `${Math.round(car.topSpeed * 3.6)} km/h`)}
         ${stat('Best chain', `x${car.bestChain}`)}
         ${stat('Lane splits', String(car.splits))}
-        ${stat('Cash', `$${Math.round(car.cash).toLocaleString('en-CA')}`)}
+        ${stat('Cash', money(car.cash))}
       </div>
       <button class="btn" id="again">RESTART</button>`);
     const again = this.root.querySelector<HTMLButtonElement>('#again')!;

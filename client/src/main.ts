@@ -5,10 +5,10 @@ import {
   loadRoute,
   type Road,
   TRAFFIC_KINDS,
-  TRAFFIC_SPEED,
+  TrafficSim,
+  chainMultiplier,
   createGame,
   step,
-  trafficInRange,
   type GameState,
   type RoadFrame,
 } from '@middvp/shared';
@@ -74,6 +74,8 @@ function start(data: RoadData) {
   let seed = Number(params.get('seed')) || 1000 + Math.floor(Math.random() * 9000);
   let state: GameState = createGame(seed, [ME], road);
   let prev = { s: 0, d: 0 };
+  let traffic = new TrafficSim(road, seed);
+  let oncomingTraffic = new TrafficSim(south, seed + 77);
   let mode: Mode = 'title';
   let countdown = 0;
   let accumulator = 0;
@@ -93,6 +95,8 @@ function start(data: RoadData) {
 
   const reset = () => {
     state = createGame(seed, [ME], road);
+    traffic = new TrafficSim(road, seed);
+    oncomingTraffic = new TrafficSim(south, seed + 77);
     const car = state.cars[ME];
     prev = { s: car.s, d: car.d };
     camD = car.d;
@@ -111,7 +115,7 @@ function start(data: RoadData) {
 
   const onAction = (action: Action) => {
     if (action === 'start' && (mode === 'title' || mode === 'finished')) begin();
-    else if (action === 'restart' && mode !== 'title') {
+    else if (action === 'restart' && mode === 'finished') {
       seed++;
       begin();
     } else if (action === 'pause') {
@@ -141,25 +145,41 @@ function start(data: RoadData) {
   function tick() {
     const car = state.cars[ME];
     prev = { s: car.s, d: car.d };
-    const frameInput = demo ? autopilot(state, car, road) : input.read();
+    const frameInput = demo ? autopilot(state, car, road, traffic) : input.read();
     throttleNow = frameInput.throttle;
     brakingNow = frameInput.brake > 0.1;
     steerVisual += (frameInput.steer - steerVisual) * 0.15;
-    step(state, { [ME]: frameInput }, road);
+    step(state, { [ME]: frameInput }, road, traffic);
 
     for (const e of state.events) {
-      if (e.type === 'split') {
-        hud.popup(car.combo > 1 ? `LANE SPLIT x${car.combo}` : 'LANE SPLIT', `+${e.value}`);
-        sound.split(car.combo);
-      } else if (e.type === 'nearmiss') {
-        hud.popup('CLOSE ONE', `+${e.value}`, 'minor');
-        sound.whoosh();
+      if (e.type === 'split' || e.type === 'nearmiss') {
+        const title = car.chain > 1 ? `${car.chain} IN A ROW` : e.type === 'split' ? 'LANE SPLIT!' : 'NEAR MISS';
+        const chain = car.chain > 1 ? `CHAIN x${chainMultiplier(car.chain)} ` : '';
+        hud.popup(title, `${chain}+$${e.value}`, e.type === 'split' || car.chain > 1 ? '' : 'minor');
+        if (e.type === 'split') sound.split(car.chain);
+        else sound.whoosh();
+      } else if (e.type === 'bank') {
+        hud.popup('BANKED', `$${e.value}`, 'minor');
+        sound.tone(880, 0.15);
+        sound.tone(1320, 0.2, 0.18, 0.08);
+      } else if (e.type === 'lost') {
+        hud.popup('CHAIN LOST', `-$${e.value}`, 'bad');
       } else if (e.type === 'hit') {
-        hud.popup('BUMP!', '', 'bad');
         sound.hit();
         shake = 0.5 + e.value * 0.5;
         hitFlash = 1;
-        burstSparks(60);
+        burstSparks(50);
+      } else if (e.type === 'crash') {
+        hud.popup('CRASH!', '', 'bad');
+        sound.crash();
+        shake = 1.5;
+        hitFlash = 1;
+        burstSparks(170);
+        for (let i = 0; i < 90; i++) {
+          point.copy(player.group.position).y += 1;
+          velocity.set((Math.random() - 0.5) * 14, 2 + Math.random() * 6, (Math.random() - 0.5) * 14).addScaledVector(camVelocity, 0.6);
+          sparks.emit(point, velocity, 4, 1.2, 1.8, 2.2); // glass
+        }
       } else if (e.type === 'scrape') {
         sound.scrape();
         shake = Math.max(shake, 0.25);
@@ -308,31 +328,45 @@ function start(data: RoadData) {
     const southLights: Light[] = [];
     fleet.begin();
     trails.streaks.begin();
-    for (const t of trafficInRange(seed, time, s - (title ? 400 : 90), s + 480, road.length)) {
+    traffic.advanceTo(state.tick);
+    oncomingTraffic.advanceTo(state.tick);
+    const lag = (alpha - 1) * DT;
+    const blinkOn = state.tick % 40 < 22;
+    for (const t of traffic.near(s - (title ? 400 : 90), s + 480)) {
       if (title && Math.abs(t.s - s) < 30) continue;
-      const y = pose(road, t.s, t.d, 0, point);
-      fleet.add(t.kind, t.color, point.x, point.y, point.z, y, Math.atan(f.slope));
+      const ts = t.s + t.speed * lag;
+      const y = pose(road, ts, t.d, t.yaw, point);
+      fleet.add(t.kind, t.color, point.x, point.y, point.z, y, Math.atan(f.slope), t.braking, blinkOn ? t.signal : 0);
       const kind = TRAFFIC_KINDS[t.kind];
       const side = kind.width / 2 - 0.36;
-      lights.push([t.s - kind.length / 2, t.d - side, 0.8, 0.14, 1.3, 0.03, 0.04]);
-      lights.push([t.s - kind.length / 2, t.d + side, 0.8, 0.14, 1.3, 0.03, 0.04]);
-      const streak = Math.max(0, car.speed - TRAFFIC_SPEED - 12) * 0.16 * fx;
-      if (!low && streak > 0.5 && Math.abs(t.s - s) < 140) {
-        for (const k of [-side, side]) trails.streaks.add(road, t.s - kind.length / 2, t.d + k, 0.78, -streak, 1.6, 0.06, 0.05);
+      const red = t.braking ? 3 : 1.3;
+      lights.push([ts - kind.length / 2, t.d - side, 0.8, 0.14, red, 0.03, 0.04]);
+      lights.push([ts - kind.length / 2, t.d + side, 0.8, 0.14, red, 0.03, 0.04]);
+      if (blinkOn && t.signal) lights.push([ts - kind.length / 2, t.d + t.signal * (side + 0.3), 0.8, 0.2, 2.2, 0.9, 0.02]);
+      const streak = Math.max(0, car.speed - t.speed - 12) * 0.16 * fx;
+      if (!low && streak > 0.5 && Math.abs(ts - s) < 140) {
+        for (const k of [-side, side]) trails.streaks.add(road, ts - kind.length / 2, t.d + k, 0.78, -streak, 1.6, 0.06, 0.05);
       }
-      if (Math.abs(t.s - s) < 45) emitSpray(road, t.s - kind.length / 2, t.d, TRAFFIC_SPEED, 0.35);
+      if (Math.abs(ts - s) < 45) emitSpray(road, ts - kind.length / 2, t.d, t.speed, 0.35);
     }
 
     // oncoming traffic across the median
     const here = nearestSouth(camera.position);
-    for (const t of trafficInRange(seed + 77, time, here - 420, here + 160, south.length)) {
-      const y = pose(south, t.s, t.d, 0, point);
-      fleet.add(t.kind, t.color, point.x, point.y, point.z, y, Math.atan(f.slope));
+    for (const t of oncomingTraffic.near(here - 420, here + 160)) {
+      const ts = t.s + t.speed * lag;
+      const y = pose(south, ts, t.d, t.yaw, point);
+      fleet.add(t.kind, t.color, point.x, point.y, point.z, y, Math.atan(f.slope), t.braking, blinkOn ? t.signal : 0);
+      const front = ts + TRAFFIC_KINDS[t.kind].length / 2;
       const flare = fx * car.speed * 0.09;
-      if (!low && flare > 0.6 && Math.abs(t.s - here) < 140) {
-        trails.streaks.add(south, t.s + TRAFFIC_KINDS[t.kind].length / 2, t.d, 0.65, flare, 0.9, 1.0, 1.3);
+      if (!low && flare > 0.6 && Math.abs(ts - here) < 140) trails.streaks.add(south, front, t.d, 0.65, flare, 0.9, 1.0, 1.3);
+      southLights.push([front, t.d, 0.7, 0.7, 0.9, 1.0, 1.2]);
+    }
+    // slipstream: faint air streaks pulling past the car
+    if (car.slipstream) {
+      for (let i = 0; i < 10; i++) {
+        const side = (i % 2 ? 1 : -1) * (1 + ((i * 0.37) % 0.9));
+        trails.streaks.add(road, s + 12 - ((renderTime * 40 + i * 7.3) % 22), d + side, 0.4 + (i % 4) * 0.4, 4, 0.25, 0.4, 0.6);
       }
-      southLights.push([t.s + TRAFFIC_KINDS[t.kind].length / 2, t.d, 0.7, 0.7, 0.9, 1.0, 1.2]);
     }
     fleet.end();
     // street lamps smear into lines
@@ -380,9 +414,10 @@ function start(data: RoadData) {
     }
     flames.update(dt);
     if (car.speed > 8 && !title) emitSpray(road, s - 1.6, d, car.speed, 1);
-    spray.update(dt);
-    sparks.update(dt);
-    rain.update(dt, camera, camVelocity);
+    const slow = car.crashTimer > 0 ? 0.3 : 1;
+    spray.update(dt * slow);
+    sparks.update(dt * slow);
+    rain.update(dt * slow, camera, camVelocity);
 
     sound.update(car.speed, throttleNow, car.boosting, driving);
     if (mode !== 'title') hud.update(car);
@@ -435,6 +470,7 @@ function start(data: RoadData) {
   if (import.meta.env.DEV) Object.assign(window, {
     __middvp: {
       state: () => state,
+      traffic: () => traffic,
       road,
       stage,
       Raycaster: THREE.Raycaster,

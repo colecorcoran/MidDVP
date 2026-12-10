@@ -63,7 +63,7 @@ export class Sound {
   update(speed: number, throttle: number, boosting: boolean, active: boolean) {
     if (!this.ctx) return;
     const t = this.ctx.currentTime;
-    const gears = [0, 14, 26, 38, 50, 64, 100];
+    const gears = [0, 16, 30, 45, 61, 78, 120];
     let gear = 0;
     while (speed > gears[gear + 1]) gear++;
     const rev = (speed - gears[gear]) / (gears[gear + 1] - gears[gear]);
@@ -121,6 +121,11 @@ export class Sound {
   hit() {
     this.burst('lowpass', 1800, 80, 1.2, 0.5);
     this.tone(70, 0.35, 0.5);
+  }
+  crash() {
+    this.burst('lowpass', 3000, 50, 1.6, 0.9);
+    this.burst('highpass', 6000, 2500, 0.6, 0.7, 0.05);
+    this.tone(48, 0.6, 0.7);
   }
   scrape() {
     this.burst('highpass', 3000, 1500, 0.18, 0.15);
