@@ -158,20 +158,9 @@ export class Hud {
     if (html !== null) this.el.screen.innerHTML = html + `<div class="credit">${this.data.credit}</div>`;
   }
 
-  showTitle() {
+  hide() {
     this.el.drive.classList.add('hidden');
-    this.screen(`
-      <h1>Mid<span>DVP</span></h1>
-      <h2>Don Valley Parkway · 1 AM · pouring rain</h2>
-      <p>Race south from the 401 to Richmond Street. Squeeze between two cars side by side to split lanes, fill your nitro, then light it up.</p>
-      <div class="keys">
-        <kbd>W / ↑</kbd><span>Gas (pull off the shoulder)</span>
-        <kbd>S / ↓</kbd><span>Brake</span>
-        <kbd>A D / ← →</kbd><span>Steer</span>
-        <kbd>Shift (hold)</kbd><span>Nitro</span>
-        <kbd>R · C · P · M · Q</kbd><span>Reset car · camera · pause · mute · quality</span>
-      </div>
-      <div class="cta">PRESS ENTER TO DRIVE</div>`);
+    this.screen(null);
   }
 
   showDrive() {

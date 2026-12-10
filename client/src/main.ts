@@ -25,6 +25,9 @@ import { buildBridges, buildCity, buildSigns, buildSky, buildValley } from './re
 import { LAMP_D, LAMP_HEIGHT, LAMP_SPACING, shared } from './render/shaders.ts';
 import { Stage } from './render/stage.ts';
 import { Hud } from './ui/hud.ts';
+import { Cockpit } from './ui/cockpit.ts';
+import { Menu } from './ui/menu.ts';
+import { loadSettings, saveSettings } from './settings.ts';
 
 type Mode = 'title' | 'countdown' | 'racing' | 'paused' | 'finished';
 const ME = 'p1';
@@ -57,7 +60,6 @@ function start(data: RoadData) {
   const trails = new Trails();
   const skyline = new Skyline(data.landmarks);
   scene.add(trails.object, trails.streaks.object, skyline.group);
-  let low = false;
   const fleet = new TrafficFleet();
   const rain = new Rain();
   const flames = new Particles(260, 0.38, 0, 0.2);
@@ -67,9 +69,14 @@ function start(data: RoadData) {
   scene.add(player.group, fleet.group, rain.object, spray.object, sparks.object);
 
   const hud = new Hud(data, road);
-  // the title shot is staged under the Bloor Street viaduct
-  const titleS = (data.bridges.find((b) => b.kind === 'viaduct')?.s ?? 200) + 75;
+  // the menu fly-by cruises the last stretch, where the skyline is biggest
+  const viaduct = data.bridges.find((b) => b.kind === 'viaduct')?.s ?? 11000;
   const sound = new Sound();
+  const settings = loadSettings();
+  const cockpit = new Cockpit();
+  let low = settings.quality === 'low';
+  stage.setQuality(low);
+  sound.volume = settings.volume;
 
   let seed = Number(params.get('seed')) || 1000 + Math.floor(Math.random() * 9000);
   let state: GameState = createGame(seed, [ME], road);
@@ -80,7 +87,8 @@ function start(data: RoadData) {
   let countdown = 0;
   let accumulator = 0;
   let renderTime = 0;
-  let cameraMode = 0;
+  let cameraMode: number = settings.camera;
+  let menuTime = 0;
   let shake = 0;
   let hitFlash = 0;
   let boostBlend = 0;
@@ -106,6 +114,8 @@ function start(data: RoadData) {
 
   const begin = () => {
     sound.start();
+    menu.show(false);
+    (document.activeElement as HTMLElement | null)?.blur();
     reset();
     hud.showDrive();
     mode = 'countdown';
@@ -114,7 +124,7 @@ function start(data: RoadData) {
   };
 
   const onAction = (action: Action) => {
-    if (action === 'start' && (mode === 'title' || mode === 'finished')) begin();
+    if (action === 'start' && mode === 'finished') begin();
     else if (action === 'restart' && mode === 'finished') {
       seed++;
       begin();
@@ -129,13 +139,32 @@ function start(data: RoadData) {
     } else if (action === 'quality') {
       low = !low;
       stage.setQuality(low);
+      settings.quality = low ? 'low' : 'high';
+      saveSettings(settings);
       hud.popup(low ? 'QUALITY: LOW' : 'QUALITY: HIGH', '', 'minor');
-    } else if (action === 'camera') cameraMode = (cameraMode + 1) % 3;
+    } else if (action === 'camera') cameraMode = cameraMode === 2 ? 0 : 2;
+    else if (action === 'view') cameraMode = cameraMode === 1 ? 0 : 1;
     else if (action === 'mute') sound.toggleMute();
   };
   hud.onRestart = () => onAction('restart');
   const input = new Input(onAction);
-  hud.showTitle();
+  const menu = new Menu(
+    settings,
+    {
+      solo: () => begin(),
+      createLobby: () => menu.message('Online lobbies arrive in the next update.'),
+      joinLobby: () => menu.message('Online lobbies arrive in the next update.'),
+      settingsChanged: () => {
+        low = settings.quality === 'low';
+        stage.setQuality(low);
+        cameraMode = settings.camera;
+        sound.start();
+        sound.setVolume(settings.volume);
+      },
+    },
+    data.credit,
+  );
+  hud.hide();
   document.addEventListener('visibilitychange', () => {
     if (document.hidden && mode === 'racing') onAction('pause');
   });
@@ -253,7 +282,9 @@ function start(data: RoadData) {
   function draw(dt: number, alpha: number) {
     const car = state.cars[ME];
     const title = mode === 'title';
-    const s = title ? titleS : prev.s + (car.s - prev.s) * alpha;
+    if (title) menuTime += dt;
+    const flyS = viaduct - 700 + ((menuTime * 22) % 2200);
+    const s = title ? flyS : prev.s + (car.s - prev.s) * alpha;
     const d = title ? 1.9 : prev.d + (car.d - prev.d) * alpha;
     const time = Math.max(0, state.tick - 1 + alpha) * DT;
     const driving = mode === 'racing' || mode === 'finished';
@@ -276,7 +307,7 @@ function start(data: RoadData) {
     const frameSlope = road.frame(s, f).slope;
     player.group.rotation.set(-Math.atan(frameSlope), yaw, 0, 'YXZ');
     const braking = driving && car.speed > 1 && brakingNow;
-    player.showHeadlights(title || cameraMode !== 2);
+    player.showHeadlights(cameraMode === 0);
     player.update(renderTime, braking, car.boosting, steerVisual, car.speed, car.hitTimer > 0);
 
     // --- camera ---
@@ -292,30 +323,31 @@ function start(data: RoadData) {
     let camLat: number;
     let camH: number;
     if (mode === 'title') {
-      const a = Math.sin(renderTime * 0.12) * 0.35;
-      camS = s + 9.5 + Math.sin(a) * 2;
-      camLat = d + 2.6 + a * 2.5;
-      camH = 1.35;
+      // slow cinematic drift above the lanes, looking toward downtown
+      const sway = Math.sin(menuTime * 0.11);
+      camS = s;
+      camLat = 2 + sway * 7;
+      camH = 6.5 + Math.sin(menuTime * 0.07) * 3.5;
       pose(road, camS, camLat, 0, camPos);
       camPos.y += camH;
-      pose(road, s - 6, d - 0.6, 0, lookTarget);
-      lookTarget.y += 3.2;
+      pose(road, s + 70, -sway * 3, 0, lookTarget);
+      lookTarget.y += 5;
     } else {
-      const back = [7.4, 11.5, -0.35][cameraMode] + (cameraMode < 2 ? boostBlend * 1.4 : 0);
+      const back = [7.4, 0.15, -0.35][cameraMode] + (cameraMode === 0 ? boostBlend * 1.4 : 0);
       camS = s - back;
-      camLat = cameraMode === 2 ? d : camD;
-      camH = [2.5, 4.4, 1.32][cameraMode];
+      camLat = cameraMode === 0 ? camD : cameraMode === 1 ? d - 0.38 : d;
+      camH = [2.5, 1.22, 1.32][cameraMode];
       pose(road, camS, camLat, 0, camPos);
       camPos.y += camH;
       pose(road, s + 16, camLat + (d - camLat) * 0.3 + car.latV * 0.25, 0, lookTarget);
-      lookTarget.y += cameraMode === 2 ? 1.0 : 0.9;
+      lookTarget.y += cameraMode === 0 ? 0.9 : cameraMode === 1 ? 0.75 : 1.0;
     }
     camera.position.copy(camPos);
     const jitter = shake * 0.22 + boostBlend * 0.035 + quick * quick * 0.008;
     camera.position.x += (Math.random() - 0.5) * jitter;
     camera.position.y += (Math.random() - 0.5) * jitter;
     camera.lookAt(lookTarget);
-    if (mode !== 'title') camera.rotateZ(-car.latV * 0.0025);
+    if (!title) camera.rotateZ(-car.latV * 0.0025);
     const fov = mode === 'title' ? 56 : 58 + quick * 14 + boostBlend * 18;
     camera.fov += (fov - camera.fov) * Math.min(1, dt * 4);
     camera.updateProjectionMatrix();
@@ -328,12 +360,12 @@ function start(data: RoadData) {
     const southLights: Light[] = [];
     fleet.begin();
     trails.streaks.begin();
-    traffic.advanceTo(state.tick);
-    oncomingTraffic.advanceTo(state.tick);
-    const lag = (alpha - 1) * DT;
-    const blinkOn = state.tick % 40 < 22;
-    for (const t of traffic.near(s - (title ? 400 : 90), s + 480)) {
-      if (title && Math.abs(t.s - s) < 30) continue;
+    const trafficTick = title ? Math.floor(menuTime / DT) : state.tick;
+    traffic.advanceTo(trafficTick);
+    oncomingTraffic.advanceTo(trafficTick);
+    const lag = title ? 0 : (alpha - 1) * DT;
+    const blinkOn = trafficTick % 40 < 22;
+    for (const t of traffic.near(s - 90, s + 480)) {
       const ts = t.s + t.speed * lag;
       const y = pose(road, ts, t.d, t.yaw, point);
       fleet.add(t.kind, t.color, point.x, point.y, point.z, y, Math.atan(f.slope), t.braking, blinkOn ? t.signal : 0);
@@ -383,13 +415,12 @@ function start(data: RoadData) {
       lights.push([s - 2.25, d + side, 0.75, 0.12, braking ? 1.8 : 0.7, 0.02, 0.03]);
       if (car.boosting) lights.push([s - 3, d + side * 0.8, 0.35, 0.3, 0.08, 0.35, 1.1]);
     }
-    if (title) lights.push([s + 2.3, d - 0.55, 0.65, 0.2, 1, 1.1, 1.3], [s + 2.3, d + 0.55, 0.65, 0.2, 1, 1.1, 1.3]);
     setLights(northUniforms, lights, s);
-    northUniforms.uDir.value = title ? -1 : 1;
-    southUniforms.uDir.value = title ? -1 : 1;
+    northUniforms.uDir.value = 1;
+    southUniforms.uDir.value = 1;
     setLights(southUniforms, southLights, here);
     northUniforms.uCam.value.set(camS, camLat, camH);
-    northUniforms.uHead.value.set(s + 2.2, d, 1, 0);
+    northUniforms.uHead.value.set(s + 2.2, d, title ? 0 : 1, 0);
     south.frame(here, f);
     const sideways = (camera.position.x - f.x) * -f.tz + (camera.position.z - f.z) * f.tx;
     southUniforms.uCam.value.set(here, sideways, camH);
@@ -419,6 +450,13 @@ function start(data: RoadData) {
     sparks.update(dt * slow);
     rain.update(dt * slow, camera, camVelocity);
 
+    // the player's own car is not part of the menu shot, and is hidden from the inside
+    player.group.visible = player.group.visible && !title && cameraMode !== 1;
+    trails.object.visible = cameraMode === 0;
+    const inside = !title && cameraMode === 1;
+    cockpit.show(inside);
+    if (inside) cockpit.draw(dt, car.speed, steerVisual, car.boost);
+
     sound.update(car.speed, throttleNow, car.boosting, driving);
     if (mode !== 'title') hud.update(car);
     stage.render(renderTime, boostBlend, car.speed / MAX_SPEED, hitFlash, mode === 'paused' || title ? 0 : Math.min(1, fx));
@@ -443,6 +481,7 @@ function start(data: RoadData) {
     const dt = Math.min(0.1, Math.max(0, (now - last) / 1000));
     last = now;
     input.poll();
+    menu.poll();
 
     if (mode === 'countdown') {
       const before = Math.ceil(countdown);

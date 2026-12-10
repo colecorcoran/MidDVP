@@ -1,0 +1,195 @@
+// Main menu, settings and controls screens, usable by mouse, keyboard or gamepad.
+import { saveSettings, type Settings } from '../settings.ts';
+
+export interface MenuActions {
+  solo(): void;
+  createLobby(): void;
+  joinLobby(code: string): void;
+  settingsChanged(): void;
+}
+
+const CAMERAS = ['Chase', 'Cockpit', 'Hood'];
+
+export const BRAND = `
+  <h1>Mid<span>DVP</span></h1>
+  <h2>Don Valley Parkway · 1 AM · pouring rain</h2>`;
+
+export class Menu {
+  readonly root = document.createElement('div');
+  /** Holds extras (the radio picker) that stay across menu pages. */
+  readonly extra = document.createElement('div');
+  private readonly body = document.createElement('div');
+  private back: (() => void) | null = null;
+  private padWas: boolean[] = [];
+
+  constructor(
+    private readonly settings: Settings,
+    private readonly actions: MenuActions,
+    credit: string,
+  ) {
+    this.root.id = 'menu';
+    this.root.className = 'screen';
+    this.body.id = 'menu-body';
+    this.extra.id = 'menu-extra';
+    const foot = document.createElement('div');
+    foot.className = 'credit';
+    foot.textContent = credit;
+    this.root.append(this.body, this.extra, foot);
+    document.body.appendChild(this.root);
+    window.addEventListener('keydown', (e) => this.key(e));
+    this.main();
+  }
+
+  get visible() {
+    return !this.root.classList.contains('hidden');
+  }
+
+  show(visible: boolean) {
+    this.root.classList.toggle('hidden', !visible);
+  }
+
+  /** Replace the page content. Buttons are wired by their data-act name. */
+  page(html: string, handlers: Record<string, () => void>, back: (() => void) | null = null) {
+    this.body.innerHTML = html;
+    this.back = back;
+    for (const el of this.body.querySelectorAll<HTMLElement>('[data-act]')) {
+      el.onclick = () => handlers[el.dataset.act!]?.();
+    }
+    this.show(true);
+    this.body.querySelector<HTMLElement>('[data-act], input')?.focus();
+    return this.body;
+  }
+
+  main(message = '') {
+    this.page(
+      `${BRAND}
+      <p class="tagline">Race the real Don Valley Parkway at night, from the 401 to downtown.</p>
+      <ul class="bullets">
+        <li>Real DVP map from OpenStreetMap</li>
+        <li>Split lanes to fill your nitro</li>
+        <li>2–4 player lobbies</li>
+      </ul>
+      <div class="buttons">
+        <button class="btn" data-act="solo">PLAY SOLO</button>
+        <div class="group"><span class="label">Multiplayer</span>
+          <button class="btn" data-act="create">CREATE LOBBY</button>
+          <button class="btn" data-act="join">JOIN WITH CODE</button></div>
+        <div class="group">
+          <button class="btn small" data-act="settings">SETTINGS</button>
+          <button class="btn small" data-act="controls">CONTROLS</button></div>
+      </div>
+      <div class="message"></div>`,
+      {
+        solo: () => this.actions.solo(),
+        create: () => this.actions.createLobby(),
+        join: () => this.join(),
+        settings: () => this.settingsPage(),
+        controls: () => this.controlsPage(),
+      },
+    );
+    this.message(message);
+  }
+
+  message(text: string) {
+    const el = this.body.querySelector('.message');
+    if (el) el.textContent = text;
+  }
+
+  private join() {
+    const body = this.page(
+      `${BRAND}<h3>Join with code</h3>
+      <input class="code" maxlength="4" placeholder="ABCD" autocomplete="off" spellcheck="false" />
+      <div class="group"><button class="btn" data-act="go">JOIN</button><button class="btn small" data-act="back">BACK</button></div>
+      <div class="message"></div>`,
+      { go: () => go(), back: () => this.main() },
+      () => this.main(),
+    );
+    const input = body.querySelector('input')!;
+    const go = () => {
+      if (input.value.trim().length === 4) this.actions.joinLobby(input.value.trim().toUpperCase());
+      else this.message('Codes are four letters.');
+    };
+    input.onkeydown = (e) => e.key === 'Enter' && go();
+    input.focus();
+  }
+
+  private settingsPage(focus = 'volume') {
+    const s = this.settings;
+    const change = (field: string, apply: () => void) => () => {
+      apply();
+      saveSettings(s);
+      this.actions.settingsChanged();
+      this.settingsPage(field);
+    };
+    const body = this.page(
+      `${BRAND}<h3>Settings</h3>
+      <div class="buttons">
+        <button class="btn" data-act="volume">VOLUME  ${Math.round(s.volume * 100)}%</button>
+        <button class="btn" data-act="quality">QUALITY  ${s.quality.toUpperCase()}</button>
+        <button class="btn" data-act="camera">CAMERA  ${CAMERAS[s.camera].toUpperCase()}</button>
+        <button class="btn small" data-act="back">BACK</button>
+      </div>`,
+      {
+        volume: change('volume', () => (s.volume = s.volume >= 0.99 ? 0 : Math.min(1, s.volume + 0.1))),
+        quality: change('quality', () => (s.quality = s.quality === 'high' ? 'low' : 'high')),
+        camera: change('camera', () => (s.camera = ((s.camera + 1) % 3) as Settings['camera'])),
+        back: () => this.main(),
+      },
+      () => this.main(),
+    );
+    body.querySelector<HTMLElement>(`[data-act="${focus}"]`)?.focus();
+  }
+
+  private controlsPage() {
+    const rows = [
+      ['W / ↑', 'Gas (also pulls you off the shoulder)'], ['S / ↓', 'Brake'], ['A D / ← →', 'Steer'],
+      ['Shift (hold)', 'Nitro'], ['R', 'Reset your car'], ['V', 'Chase / first-person cockpit'], ['C', 'Hood camera'],
+      [', .', 'Radio station'], ['/', 'Skip USB track'], ['+ −', 'Radio volume'], ['P · M · Q', 'Pause · mute · quality'],
+      ['Gamepad', 'RT gas · LT brake · A nitro · Y view · bumpers radio'],
+    ];
+    this.page(
+      `${BRAND}<h3>Controls</h3>
+      <div class="keys">${rows.map(([k, v]) => `<kbd>${k}</kbd><span>${v}</span>`).join('')}</div>
+      <button class="btn small" data-act="back">BACK</button>`,
+      { back: () => this.main() },
+      () => this.main(),
+    );
+  }
+
+  private focusables() {
+    return [...this.root.querySelectorAll<HTMLElement>('button, input, select')].filter((el) => el.offsetParent);
+  }
+
+  private move(step: number) {
+    const list = this.focusables();
+    const at = list.indexOf(document.activeElement as HTMLElement);
+    list[(at + step + list.length) % list.length]?.focus();
+  }
+
+  private key(e: KeyboardEvent) {
+    if (!this.visible) return;
+    const typing = document.activeElement instanceof HTMLInputElement;
+    if (e.key === 'ArrowDown' || (e.key === 'ArrowRight' && !typing)) this.move(1);
+    else if (e.key === 'ArrowUp' || (e.key === 'ArrowLeft' && !typing)) this.move(-1);
+    else if (e.key === 'Escape') this.back?.();
+    else return;
+    e.preventDefault();
+  }
+
+  /** D-pad and A/B on a gamepad. Call once per frame. */
+  poll() {
+    if (!this.visible) return;
+    const pad = navigator.getGamepads?.().find((p) => p?.connected);
+    if (!pad) return;
+    const pressed = (i: number) => {
+      const now = !!pad.buttons[i]?.pressed;
+      const fresh = now && !this.padWas[i];
+      this.padWas[i] = now;
+      return fresh;
+    };
+    if (pressed(13) || pressed(15)) this.move(1);
+    if (pressed(12) || pressed(14)) this.move(-1);
+    if (pressed(0)) (document.activeElement as HTMLElement)?.click();
+    if (pressed(1)) this.back?.();
+  }
+}

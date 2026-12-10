@@ -9,6 +9,16 @@ export class Sound {
   private road!: GainNode;
   private boost!: GainNode;
   private muted = false;
+  volume = 0.7;
+
+  get context() {
+    return this.ctx;
+  }
+
+  setVolume(volume: number) {
+    this.volume = volume;
+    if (this.ctx) this.master.gain.value = this.muted ? 0 : volume;
+  }
 
   /** Browsers only allow audio after a key press. */
   start() {
@@ -18,7 +28,7 @@ export class Sound {
     }
     const ctx = (this.ctx = new AudioContext());
     this.master = ctx.createGain();
-    this.master.gain.value = this.muted ? 0 : 0.6;
+    this.master.gain.value = this.muted ? 0 : this.volume;
     this.master.connect(ctx.destination);
 
     this.noise = ctx.createBuffer(1, ctx.sampleRate * 2, ctx.sampleRate);
@@ -139,6 +149,6 @@ export class Sound {
   }
   toggleMute() {
     this.muted = !this.muted;
-    if (this.ctx) this.master.gain.value = this.muted ? 0 : 0.6;
+    if (this.ctx) this.master.gain.value = this.muted ? 0 : this.volume;
   }
 }

@@ -1,7 +1,7 @@
 // Keyboard and gamepad -> plain InputFrame. The simulation never sees devices.
 import type { InputFrame } from '@middvp/shared';
 
-export type Action = 'start' | 'pause' | 'restart' | 'camera' | 'mute' | 'quality';
+export type Action = 'start' | 'pause' | 'restart' | 'camera' | 'view' | 'mute' | 'quality';
 
 const ACTIONS: Record<string, Action> = {
   Enter: 'start',
@@ -9,6 +9,7 @@ const ACTIONS: Record<string, Action> = {
   KeyP: 'pause',
   KeyR: 'restart',
   KeyC: 'camera',
+  KeyV: 'view',
   KeyM: 'mute',
   KeyQ: 'quality',
 };
@@ -39,7 +40,7 @@ export class Input {
   poll() {
     const pad = this.pad();
     if (!pad) return;
-    const map: [number, Action][] = [[9, 'start'], [8, 'pause'], [3, 'camera']];
+    const map: [number, Action][] = [[9, 'start'], [8, 'pause'], [3, 'view']];
     for (const [i, action] of map) {
       if (pad.buttons[i]?.pressed && !this.padWas[i]) this.onAction(action);
       this.padWas[i] = !!pad.buttons[i]?.pressed;
