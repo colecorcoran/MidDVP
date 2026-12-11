@@ -48,19 +48,16 @@ Your own MP3s: drag them onto the page or use **Add my MP3s**. They stay in your
 
 ## Phones
 
-Play in landscape. Tapping **Play** asks for motion access (iPhone) and goes fullscreen where the browser allows it.
+Play in landscape. The car accelerates by itself.
 
 | Touch | Action |
 | --- | --- |
-| Tilt the phone like a wheel | Steer (the angle you hold at the start is straight) |
-| Hold the top half | Gas |
-| Hold the bottom half | Brake |
-| Double-tap and hold the top half | Nitro |
-| ❚❚ button | Pause: resume, restart, recalibrate tilt, settings, main menu |
+| Hold the left or right side of the screen | Steer that way (slide across to switch) |
+| BRAKE button (bottom left) | Brake |
+| NITRO button (bottom right) | Boost while held |
+| ❚❚ button | Pause: resume, restart, settings, main menu |
 | ◀♪ ♪▶ buttons | Radio station |
 
-If tilt is refused or missing, on-screen arrows appear. Tilt needs a secure `https` address, so it works on the
-online deployment but not over a local `http` Wi-Fi address. Tilt sensitivity is in **Settings**.
 Phones get lighter graphics automatically, and step down further if the frame rate drops.
 
 ## How you earn nitro and cash

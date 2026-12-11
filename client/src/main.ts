@@ -146,7 +146,6 @@ function start(data: RoadData) {
     (document.activeElement as HTMLElement | null)?.blur();
     reset();
     hud.showDrive();
-    phone?.calibrate();
     phone?.hints();
     mode = 'countdown';
     countdown = 3;
@@ -171,7 +170,7 @@ function start(data: RoadData) {
           seed++;
           begin();
         };
-    menu.pause({ resume, restart, mainMenu: toMenu, recalibrate: phone ? () => phone.calibrate() : undefined }, online.active);
+    menu.pause({ resume, restart, mainMenu: toMenu }, online.active);
   }
 
   function resume() {
@@ -226,8 +225,7 @@ function start(data: RoadData) {
   const phone = isMobile
     ? new Mobile({ pause: () => onAction('pause'), radio: (step) => (wake(), radio.change(step)) })
     : null;
-  if (phone) phone.sensitivity = settings.tilt;
-  /** Keyboard and gamepad, plus tilt and touch on a phone. */
+  /** Keyboard and gamepad, plus touch on a phone. */
   const controls = () => {
     const keys = input.read();
     if (!phone) return keys;
@@ -251,7 +249,6 @@ function start(data: RoadData) {
         low = settings.quality === 'low';
         stage.setQuality(low);
         cameraMode = settings.camera;
-        if (phone) phone.sensitivity = settings.tilt;
         sound.start();
         sound.setVolume(settings.volume);
       },
@@ -696,7 +693,6 @@ function start(data: RoadData) {
       const before = Math.ceil(countdown);
       countdown = online.active ? (raceAt - performance.now()) / 1000 : countdown - dt;
       if (countdown <= 0) {
-        phone?.calibrate();
         mode = 'racing';
         hud.countdown('GO!');
         setTimeout(() => hud.countdown(''), 800);

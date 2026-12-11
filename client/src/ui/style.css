@@ -142,19 +142,18 @@ body.mobile { touch-action: none; overscroll-behavior: none; user-select: none; 
   --safe-l: max(env(safe-area-inset-left), 10px); --safe-r: max(env(safe-area-inset-right), 10px); --safe-t: max(env(safe-area-inset-top), 8px); --safe-b: max(env(safe-area-inset-bottom), 8px); }
 body.mobile input { user-select: text; -webkit-user-select: text; }
 body.mobile #touch.on { display: block; position: fixed; inset: 0; z-index: 2; pointer-events: none; }
-#touch .zone { position: absolute; left: 0; right: 0; height: 50%; display: flex; flex-direction: column; justify-content: center; align-items: center; font: italic 800 34px/1 "Avenir Next Condensed", "Arial Narrow", sans-serif; letter-spacing: 0.3em; opacity: 0; }
+#touch .zone { position: absolute; top: 0; bottom: 0; width: 50%; display: flex; flex-direction: column; justify-content: center; align-items: center; font: italic 800 28px/1 "Avenir Next Condensed", "Arial Narrow", sans-serif; letter-spacing: 0.2em; opacity: 0; }
 #touch .zone small { font-size: 13px; letter-spacing: 0.1em; margin-top: 8px; }
-#touch .gas { top: 0; background: linear-gradient(rgba(82, 216, 255, 0.2), rgba(82, 216, 255, 0.04)); border-bottom: 1px dashed rgba(255, 255, 255, 0.4); }
-#touch .brake { bottom: 0; background: linear-gradient(rgba(255, 90, 80, 0.04), rgba(255, 90, 80, 0.2)); }
+#touch .zone.left { left: 0; background: linear-gradient(90deg, rgba(82, 216, 255, 0.22), rgba(82, 216, 255, 0.02)); border-right: 1px dashed rgba(255, 255, 255, 0.4); }
+#touch .zone.right { right: 0; background: linear-gradient(270deg, rgba(82, 216, 255, 0.22), rgba(82, 216, 255, 0.02)); }
 #touch.hint .zone { animation: hint 5s ease forwards; }
 @keyframes hint { 0%, 70% { opacity: 0.8; } 100% { opacity: 0; } }
 #touch .bar { position: absolute; top: var(--safe-t); right: var(--safe-r); display: flex; gap: 8px; }
 #touch button { pointer-events: auto; width: 44px; height: 40px; font-size: 14px; color: var(--ink); background: rgba(10, 16, 32, 0.6); border: 1px solid rgba(255, 255, 255, 0.35); border-radius: 8px; }
-#touch .arrow { display: none; position: absolute; top: 50%; width: 76px; height: 76px; margin-top: -38px; border-radius: 50%; border: 2px solid rgba(255, 255, 255, 0.45); background: rgba(10, 16, 32, 0.45); align-items: center; justify-content: center; font-size: 28px; pointer-events: auto; }
-#touch.arrows .arrow { display: flex; }
-#touch .left { left: var(--safe-l); }
-#touch .right { right: var(--safe-r); }
-#touch .note { position: absolute; bottom: 34%; width: 100%; text-align: center; color: var(--amber); font-size: 15px; }
+#touch .pad { position: absolute; bottom: var(--safe-b); width: 84px; height: 84px; border-radius: 50%; display: flex; align-items: center; justify-content: center; font: italic 800 15px "Avenir Next Condensed", "Arial Narrow", sans-serif; letter-spacing: 0.12em; pointer-events: auto; background: rgba(10, 16, 32, 0.5); }
+#touch .pad.brake { left: calc(var(--safe-l) + 84px); border: 2px solid rgba(255, 110, 100, 0.8); }
+#touch .pad.nitro { right: calc(var(--safe-r) + 124px); border: 2px solid var(--cyan); }
+#touch .pad:active { background: rgba(255, 255, 255, 0.3); }
 
 body.mobile #hud .label { font-size: 9px; letter-spacing: 0.18em; }
 body.mobile #top-left { top: var(--safe-t); left: var(--safe-l); }
@@ -206,7 +205,6 @@ body.mobile .standings { margin: 0 0 8px; font-size: 14px; }
   #rotate .phone { width: 62px; height: 112px; border: 4px solid var(--cyan); border-radius: 12px; animation: turn 2s ease-in-out infinite; }
   @keyframes turn { 0%, 20% { transform: rotate(0); } 60%, 100% { transform: rotate(-90deg); } }
 }
-/* keep the middle of the screen clear: hints to the left, radio low down (or top right over menus) */
-body.mobile #touch .zone { align-items: flex-start; padding-left: 16vw; }
+/* keep the middle of the screen clear: radio low down (or top right over menus) */
 body.mobile #radio { top: auto; bottom: calc(var(--safe-b) + 44px); }
 body.mobile:has(#menu:not(.hidden)) #radio { top: var(--safe-t); bottom: auto; left: auto; right: var(--safe-r); transform: none; max-width: 44vw; }

@@ -2,11 +2,10 @@ export interface Settings {
   volume: number; // 0..1
   quality: 'high' | 'low';
   camera: 0 | 1 | 2; // chase, cockpit, hood
-  tilt: number; // phone steering sensitivity
 }
 
 const KEY = 'middvp.settings';
-const DEFAULTS: Settings = { volume: 0.7, quality: 'high', camera: 0, tilt: 1 };
+const DEFAULTS: Settings = { volume: 0.7, quality: 'high', camera: 0 };
 
 export function loadSettings(): Settings {
   try {
