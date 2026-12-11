@@ -37,7 +37,7 @@ function nearestFinder(road: Road) {
   };
 }
 
-export function buildValley(data: RoadData, road: Road, south: Road) {
+export function buildValley(data: RoadData, road: Road, south: Road, trees = 460) {
   const group = new THREE.Group();
   const { every, offsets, rows } = data.terrain;
   const step = every * data.spacing;
@@ -73,9 +73,9 @@ export function buildValley(data: RoadData, road: Road, south: Road) {
   const rand = seeded(42);
   const dummy = new THREE.Object3D();
   chunks(road, (from, to) => {
-    const mesh = new THREE.InstancedMesh(treeGeo, treeMat, 460);
+    const mesh = new THREE.InstancedMesh(treeGeo, treeMat, trees);
     let n = 0;
-    for (let i = 0; i < 460; i++) {
+    for (let i = 0; i < trees; i++) {
       const s = from + rand() * (to - from);
       const side = rand() < 0.5 ? -1 : 1;
       const d = side * (30 + rand() * rand() * 190);

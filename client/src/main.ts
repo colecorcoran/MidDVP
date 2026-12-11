@@ -20,6 +20,7 @@ import { Radio } from './radio.ts';
 import { autopilot } from './autopilot.ts';
 import { loadRoadData, type RoadData } from './data.ts';
 import { Input, type Action } from './input.ts';
+import { Mobile, isMobile, vibrate } from './mobile.ts';
 import { PlayerCar, TrafficFleet } from './render/cars.ts';
 import { Particles, Rain } from './render/fx.ts';
 import { Skyline } from './render/skyline.ts';
@@ -41,7 +42,7 @@ const BEST_KEY = 'middvp.best.south';
 
 function start(data: RoadData) {
   const { road, oncoming: south } = loadRoute(data);
-  const stage = new Stage(document.getElementById('game')!);
+  const stage = new Stage(document.getElementById('game')!, isMobile);
   const { scene, camera } = stage;
 
   const northUniforms = roadUniforms();
@@ -55,7 +56,7 @@ function start(data: RoadData) {
       const p = south.toWorld(s, 0);
       return southBridgePoints.some((q) => Math.hypot(p.x - q.x, p.z - q.z) < 28);
     }),
-    buildValley(data, road, south),
+    buildValley(data, road, south, isMobile ? 180 : 460),
     buildBridges(data, road, south),
     buildSigns(data, road),
     buildCity(data),
@@ -66,10 +67,10 @@ function start(data: RoadData) {
   const skyline = new Skyline(data.landmarks);
   scene.add(trails.object, trails.streaks.object, skyline.group);
   const fleet = new TrafficFleet();
-  const rain = new Rain();
+  const rain = new Rain(isMobile ? 2800 : 9000);
   const flames = new Particles(260, 0.38, 0, 0.2);
   scene.add(flames.object);
-  const spray = new Particles(900, 0.9, 5, 0.55);
+  const spray = new Particles(isMobile ? 300 : 900, 0.9, 5, 0.55);
   const sparks = new Particles(200, 0.22, 14, 0.5);
   scene.add(player.group, fleet.group, rain.object, spray.object, sparks.object);
 
@@ -90,6 +91,9 @@ function start(data: RoadData) {
   };
   window.addEventListener('pointerdown', wake);
   window.addEventListener('keydown', wake);
+  // some phones only unlock sound when the finger lifts
+  window.addEventListener('touchend', wake);
+  window.addEventListener('click', wake);
   let low = settings.quality === 'low';
   stage.setQuality(low);
   sound.volume = settings.volume;
@@ -142,6 +146,8 @@ function start(data: RoadData) {
     (document.activeElement as HTMLElement | null)?.blur();
     reset();
     hud.showDrive();
+    phone?.calibrate();
+    phone?.hints();
     mode = 'countdown';
     countdown = 3;
     ahead.clear();
@@ -165,7 +171,7 @@ function start(data: RoadData) {
           seed++;
           begin();
         };
-    menu.pause({ resume, restart, mainMenu: toMenu }, online.active);
+    menu.pause({ resume, restart, mainMenu: toMenu, recalibrate: phone ? () => phone.calibrate() : undefined }, online.active);
   }
 
   function resume() {
@@ -217,6 +223,23 @@ function start(data: RoadData) {
   hud.onRestart = () => onAction('restart');
   hud.onMenu = () => toMenu();
   const input = new Input(onAction);
+  const phone = isMobile
+    ? new Mobile({ pause: () => onAction('pause'), radio: (step) => (wake(), radio.change(step)) })
+    : null;
+  if (phone) phone.sensitivity = settings.tilt;
+  /** Keyboard and gamepad, plus tilt and touch on a phone. */
+  const controls = () => {
+    const keys = input.read();
+    if (!phone) return keys;
+    const touch = phone.read();
+    return {
+      throttle: Math.max(keys.throttle, touch.throttle),
+      brake: Math.max(keys.brake, touch.brake),
+      steer: keys.steer || touch.steer,
+      nitro: keys.nitro || touch.nitro,
+      reset: keys.reset,
+    };
+  };
   const menu = new Menu(
     settings,
     {
@@ -228,6 +251,7 @@ function start(data: RoadData) {
         low = settings.quality === 'low';
         stage.setQuality(low);
         cameraMode = settings.camera;
+        if (phone) phone.sensitivity = settings.tilt;
         sound.start();
         sound.setVolume(settings.volume);
       },
@@ -265,7 +289,7 @@ function start(data: RoadData) {
   menu.extra.innerHTML = `<div class="radiobar"><span class="now"></span>
     <button class="btn" data-r="prev">◀ STATION</button><button class="btn" data-r="next">STATION ▶</button>
     <button class="btn" data-r="skip">SKIP</button><button class="btn" data-r="add">ADD MY MP3s</button>
-    <input type="file" accept="audio/*" multiple hidden /></div>`;
+    <input type="file" accept="audio/*,.mp3,.m4a,.wav,.ogg" multiple hidden /></div>`;
   const picker = menu.extra.querySelector('input')!;
   picker.onchange = () => picker.files && void radio.add(picker.files);
   for (const button of menu.extra.querySelectorAll<HTMLElement>('[data-r]')) {
@@ -278,7 +302,7 @@ function start(data: RoadData) {
     };
   }
   radio.onChange = () => {
-    menu.extra.querySelector('.now')!.textContent = `📻 ${radio.status} · ${radio.trackCount} USB tracks, kept on this computer`;
+    menu.extra.querySelector('.now')!.textContent = `📻 ${radio.status} · ${radio.trackCount} USB tracks, kept on this ${isMobile ? 'phone' : 'computer'}`;
   };
   radio.onChange();
   hud.hide();
@@ -293,7 +317,7 @@ function start(data: RoadData) {
   function tick() {
     const car = state.cars[ME];
     prev = { s: car.s, d: car.d };
-    const frameInput = pauseOpen ? { throttle: 0, brake: 0, steer: 0, nitro: false, reset: false } : demo ? autopilot(state, car, road, traffic) : input.read();
+    const frameInput = pauseOpen ? { throttle: 0, brake: 0, steer: 0, nitro: false, reset: false } : demo ? autopilot(state, car, road, traffic) : controls();
     throttleNow = frameInput.throttle;
     if (frameInput.nitro && !nitroWas && car.nitro <= 0 && !car.finished) {
       sound.empty();
@@ -314,6 +338,7 @@ function start(data: RoadData) {
           sound.split(car.chain);
           radio.punch();
           hitStop = 0.08;
+          vibrate(25);
           pulse = 1;
         } else sound.nearMiss(car.chain, e.side ?? 1);
       } else if (e.type === 'bank') {
@@ -333,6 +358,7 @@ function start(data: RoadData) {
       } else if (e.type === 'crash') {
         hud.popup('CRASH!', '', 'bad');
         sound.crash();
+        vibrate([90, 40, 120]);
         shake = 1.5;
         hitFlash = 1;
         burstSparks(170);
@@ -345,6 +371,7 @@ function start(data: RoadData) {
         shake = Math.max(shake, 0.25);
         burstSparks(18);
       } else if (e.type === 'boost') {
+        vibrate(45);
         shake = Math.max(shake, 0.35);
       } else if (e.type === 'finish') {
         mode = 'finished';
@@ -404,7 +431,8 @@ function start(data: RoadData) {
   type Light = [number, number, number, number, number, number, number]; // s, d, h, width, r, g, b
   function setLights(u: RoadUniforms, lights: Light[], camS: number) {
     lights.sort((a, b) => Math.abs(a[0] - camS) - Math.abs(b[0] - camS));
-    const n = Math.min(MAX_LIGHTS, lights.length);
+    // every light is per-pixel work on the wet road, so phones get fewer
+    const n = Math.min(isMobile ? (stage.tier >= 2 ? 8 : 14) : MAX_LIGHTS, lights.length);
     for (let i = 0; i < n; i++) {
       const l = lights[i];
       u.uLights.value[i].set(l[0], l[1], l[2], l[3]);
@@ -414,6 +442,7 @@ function start(data: RoadData) {
   }
 
   function draw(dt: number, alpha: number) {
+    const lite = low || isMobile; // fewer trails and particles
     const car = state.cars[ME];
     const title = mode === 'title';
     if (title) menuTime += dt;
@@ -504,7 +533,7 @@ function start(data: RoadData) {
     oncomingTraffic.advanceTo(trafficTick);
     const lag = title ? 0 : (alpha - 1) * DT;
     const blinkOn = trafficTick % 40 < 22;
-    for (const t of traffic.near(s - 90, s + 480)) {
+    for (const t of traffic.near(s - (isMobile ? 50 : 90), s + (isMobile ? 300 : 480))) {
       const ts = t.s + t.speed * lag;
       const y = pose(road, ts, t.d, t.yaw, point);
       fleet.add(t.kind, t.color, point.x, point.y, point.z, y, Math.atan(f.slope), t.braking, blinkOn ? t.signal : 0);
@@ -520,7 +549,7 @@ function start(data: RoadData) {
       lights.push([ts - kind.length / 2, t.d + side, 0.8, 0.14, red, 0.03, 0.04]);
       if (blinkOn && t.signal) lights.push([ts - kind.length / 2, t.d + t.signal * (side + 0.3), 0.8, 0.2, 2.2, 0.9, 0.02]);
       const streak = Math.max(0, car.speed - t.speed - 12) * 0.16 * fx;
-      if (!low && streak > 0.5 && Math.abs(ts - s) < 140) {
+      if (!lite && streak > 0.5 && Math.abs(ts - s) < 140) {
         for (const k of [-side, side]) trails.streaks.add(road, ts - kind.length / 2, t.d + k, 0.78, -streak, 1.6, 0.06, 0.05);
       }
       if (Math.abs(ts - s) < 45) emitSpray(road, ts - kind.length / 2, t.d, t.speed, 0.35);
@@ -528,13 +557,13 @@ function start(data: RoadData) {
 
     // oncoming traffic across the median
     const here = nearestSouth(camera.position);
-    for (const t of oncomingTraffic.near(here - 420, here + 160)) {
+    for (const t of oncomingTraffic.near(here - (isMobile ? 220 : 420), here + (isMobile ? 80 : 160))) {
       const ts = t.s + t.speed * lag;
       const y = pose(south, ts, t.d, t.yaw, point);
       fleet.add(t.kind, t.color, point.x, point.y, point.z, y, Math.atan(f.slope), t.braking, blinkOn ? t.signal : 0);
       const front = ts + TRAFFIC_KINDS[t.kind].length / 2;
       const flare = fx * car.speed * 0.09;
-      if (!low && flare > 0.6 && Math.abs(ts - here) < 140) trails.streaks.add(south, front, t.d, 0.65, flare, 0.9, 1.0, 1.3);
+      if (!lite && flare > 0.6 && Math.abs(ts - here) < 140) trails.streaks.add(south, front, t.d, 0.65, flare, 0.9, 1.0, 1.3);
       southLights.push([front, t.d, 0.7, 0.7, 0.9, 1.0, 1.2]);
     }
     // slipstream: faint air streaks pulling past the car
@@ -547,7 +576,7 @@ function start(data: RoadData) {
     fleet.end();
     // street lamps smear into lines
     const smear = fx * car.speed * 0.08;
-    if (!low && smear > 1) {
+    if (!lite && smear > 1) {
       for (let k = Math.ceil((s - 20) / LAMP_SPACING); k * LAMP_SPACING < s + 260; k++) {
         trails.streaks.add(road, k * LAMP_SPACING, LAMP_D, LAMP_HEIGHT - 0.15, -smear, 1.6, 0.8, 0.25);
       }
@@ -575,11 +604,11 @@ function start(data: RoadData) {
 
     // --- effects ---
     const tail = Math.min(1, fx * 1.3);
-    trails.update(player.group, time, title ? 0 : tail, car.boost, low);
-    rain.stretch = low ? 0 : Math.min(1, fx);
+    trails.update(player.group, time, title ? 0 : tail, car.boost, lite);
+    rain.stretch = lite ? 0 : Math.min(1, fx);
     // flame trail and sparks under nitro
     if (car.boost > 0.2 && driving) {
-      const n = low ? 1 : 4;
+      const n = lite ? 1 : 4;
       for (let i = 0; i < n; i++) {
         point.set((i % 2 ? 0.5 : -0.5), 0.4, -2.4).applyMatrix4(player.group.matrixWorld);
         velocity.copy(camVelocity).multiplyScalar(0.72);
@@ -610,7 +639,7 @@ function start(data: RoadData) {
     const scraping = car.speed > 5 && (car.d <= leftWall + 0.03 || car.d >= rightWall - 0.03);
     const skid = car.speed > 25 ? Math.max(brakingNow ? 0.8 : 0, (Math.abs(car.latV) - 8) / 4) : 0;
     sound.update(car.speed, throttleNow, car.boosting, driving, scraping, skid);
-    online.update(road, camera, renderTime, low);
+    online.update(road, camera, renderTime, lite);
     online.send(car, brakingNow);
     if (mode !== 'title') {
       const others = online.others();
@@ -636,17 +665,38 @@ function start(data: RoadData) {
   let nitroWas = false;
   let brakingNow = false;
   let last = performance.now();
+  // phones: measure the frame rate every few seconds and drop detail if it sags
+  let frames = 0;
+  let since = performance.now();
+  let settled = false;
+  const watchFrameRate = (now: number) => {
+    frames++;
+    const span = now - since;
+    if (span < 3000) return;
+    // skip the first window (loading) and any gap from being in the background
+    if (settled && span < 4500 && (frames * 1000) / span < 45) stage.degrade();
+    settled = true;
+    frames = 0;
+    since = now;
+  };
   stage.renderer.setAnimationLoop((now) => {
+    if (isMobile) watchFrameRate(now);
     const dt = Math.min(0.1, Math.max(0, (now - last) / 1000));
     last = now;
     input.poll();
     menu.poll();
+    if (phone) {
+      // the phone was turned upright mid-race
+      if (mode === 'racing' && !pauseOpen && window.innerHeight > window.innerWidth) openPause();
+      phone.show((mode === 'racing' || mode === 'countdown') && !pauseOpen);
+    }
     if (mode === 'finished') hud.poll();
 
     if (mode === 'countdown') {
       const before = Math.ceil(countdown);
       countdown = online.active ? (raceAt - performance.now()) / 1000 : countdown - dt;
       if (countdown <= 0) {
+        phone?.calibrate();
         mode = 'racing';
         hud.countdown('GO!');
         setTimeout(() => hud.countdown(''), 800);

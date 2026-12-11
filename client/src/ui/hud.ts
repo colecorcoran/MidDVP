@@ -1,3 +1,4 @@
+import { isMobile } from '../mobile.ts';
 import { BOOST_SPEED } from '@middvp/shared';
 import './style.css';
 import { chainMultiplier, type CarState, type Road } from '@middvp/shared';
@@ -100,7 +101,7 @@ export class Hud {
     el['nitro-fill'].style.transform = `scaleX(${car.nitro})`;
     const ready = !car.boosting && car.nitro >= 0.05;
     el.nitro.className = car.boosting ? 'boost' : ready ? 'ready' : '';
-    el['nitro-label'].textContent = car.boosting ? 'Boost!' : ready ? 'Nitro ready · hold Shift' : 'Split · near miss · slipstream';
+    el['nitro-label'].textContent = car.boosting ? 'Boost!' : ready ? isMobile ? 'Nitro ready · double-tap top' : 'Nitro ready · hold Shift' : 'Split · near miss · slipstream';
     el.splitting.classList.toggle('hidden', !car.slipstream);
     el['bar-fill'].style.transform = `scaleX(${Math.max(0, Math.min(1, done))})`;
     el.distance.textContent = `${Math.max(0, (total - car.s) / 1000).toFixed(1)} km to Richmond St`;

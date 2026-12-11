@@ -1,3 +1,4 @@
+import { isMobile } from '../mobile.ts';
 // Main menu, settings and controls screens, usable by mouse, keyboard or gamepad.
 import { saveSettings, type Settings } from '../settings.ts';
 
@@ -71,7 +72,7 @@ export class Menu {
     return this.body;
   }
 
-  pause(handlers: { resume(): void; restart: (() => void) | null; mainMenu(): void }, online: boolean) {
+  pause(handlers: { resume(): void; restart: (() => void) | null; mainMenu(): void; recalibrate?: () => void }, online: boolean) {
     this.root.classList.add('paused');
     this.home = () => this.pause(handlers, online);
     this.page(
@@ -81,10 +82,15 @@ export class Menu {
         <button class="btn" data-act="resume">RESUME</button>
         ${handlers.restart ? `<button class="btn" data-act="restart">${online ? 'RESTART (ALL TO LOBBY)' : 'RESTART RACE'}</button>` : ''}
         <button class="btn" data-act="settings">SETTINGS</button>
+        ${handlers.recalibrate ? '<button class="btn" data-act="recalibrate">RECALIBRATE TILT</button>' : ''}
         <button class="btn" data-act="menu">MAIN MENU</button>
       </div>`,
       {
         resume: handlers.resume,
+        recalibrate: () => {
+          handlers.recalibrate?.();
+          handlers.resume();
+        },
         restart: () => handlers.restart?.(),
         settings: () => this.settingsPage(),
         menu: handlers.mainMenu,
@@ -142,7 +148,7 @@ export class Menu {
   private join() {
     const body = this.page(
       `${BRAND}<h3>Join with code</h3>
-      <input class="code" maxlength="4" placeholder="ABCD" autocomplete="off" spellcheck="false" />
+      <input class="code" maxlength="4" placeholder="ABCD" type="text" inputmode="text" autocapitalize="characters" autocorrect="off" enterkeyhint="go" autocomplete="off" spellcheck="false" />
       <div class="group"><button class="btn" data-act="go">JOIN</button><button class="btn small" data-act="back">BACK</button></div>
       <div class="message"></div>`,
       { go: () => go(), back: () => this.main() },
@@ -173,6 +179,7 @@ export class Menu {
       `${BRAND}<h3>Settings</h3>
       <div class="buttons">
         <label class="slider">SOUND EFFECTS <input type="range" min="0" max="100" step="5" value="${Math.round(s.volume * 100)}" /> <b>${Math.round(s.volume * 100)}%</b></label>
+        ${isMobile ? `<label class="slider">TILT SENSITIVITY <input class="tilt" type="range" min="50" max="180" step="10" value="${Math.round(s.tilt * 100)}" /></label>` : ''}
         <button class="btn" data-act="quality">QUALITY  ${s.quality.toUpperCase()}</button>
         <button class="btn" data-act="camera">CAMERA  ${CAMERAS[s.camera].toUpperCase()}</button>
         <button class="btn small" data-act="back">BACK</button>
@@ -192,6 +199,13 @@ export class Menu {
       this.actions.settingsChanged();
       this.actions.sound('click');
     };
+    const tilt = body.querySelector<HTMLInputElement>('input.tilt');
+    if (tilt)
+      tilt.oninput = () => {
+        s.tilt = Number(tilt.value) / 100;
+        saveSettings(s);
+        this.actions.settingsChanged();
+      };
     (focus === 'slider' ? slider : body.querySelector<HTMLElement>(`[data-act="${focus}"]`))?.focus();
   }
 
@@ -202,6 +216,11 @@ export class Menu {
       [', .', 'Radio station'], ['/', 'Skip USB track'], ['+ −', 'Radio volume'], ['Esc or P', 'Pause menu'], ['M · Q', 'Mute · quality'],
       ['Gamepad', 'RT gas · LT brake · A / RB nitro · Y view · LB radio'],
     ];
+    if (isMobile)
+      rows.splice(0, rows.length,
+        ['Tilt', 'Steer, like a wheel'], ['Hold top half', 'Gas'], ['Hold bottom half', 'Brake'],
+        ['Double-tap + hold top', 'Nitro'], ['❚❚', 'Pause, recalibrate tilt'], ['◀♪ ♪▶', 'Radio station'],
+      );
     this.page(
       `${BRAND}<h3>Controls</h3>
       <div class="keys">${rows.map(([k, v]) => `<kbd>${k}</kbd><span>${v}</span>`).join('')}</div>

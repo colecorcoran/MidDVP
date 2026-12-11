@@ -126,7 +126,7 @@ export class Radio {
 
   private title() {
     if (this.station === 0) return SONGS[this.song].title;
-    if (this.station === 1) return this.tracks[this.order[this.at]]?.name.replace(/\.\w+$/, '') ?? 'Drop MP3s onto the page';
+    if (this.station === 1) return this.tracks[this.order[this.at]]?.name.replace(/\.\w+$/, '') ?? 'Use Add my MP3s';
     return 'Just the rain';
   }
 

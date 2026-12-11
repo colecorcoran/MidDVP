@@ -18,6 +18,7 @@ const LensShader = {
     uLines: { value: 0 },
     uPulse: { value: 0 },
   },
+  defines: { TAPS: 8 },
   vertexShader: /* glsl */ `
     varying vec2 vUv;
     void main() { vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }`,
@@ -49,11 +50,11 @@ const LensShader = {
       float blur = (uBoost * 0.045 + max(uSpeed - 0.6, 0.0) * 0.02) * smoothstep(0.03, 0.35, edge);
       float ca = 0.0016 + uBoost * 0.006 + uHit * 0.012 + uPulse * 0.016;
       vec3 col = vec3(0.0);
-      for (int i = 0; i < 8; i++) {
-        vec2 p = uv - c * blur * float(i) / 7.0;
+      for (int i = 0; i < TAPS; i++) {
+        vec2 p = uv - c * blur * float(i) / float(TAPS - 1);
         col += vec3(texture2D(tDiffuse, p - c * ca).r, texture2D(tDiffuse, p).g, texture2D(tDiffuse, p + c * ca).b);
       }
-      col /= 8.0;
+      col /= float(TAPS);
       col += (m1 + m2) * 0.025;
       // speed particles tearing in from the edges
       vec2 q = (vUv - vec2(0.5, 0.52)) * vec2(uAspect, 1.0);
@@ -98,9 +99,16 @@ export class Stage {
   readonly scene = new THREE.Scene();
   readonly camera = new THREE.PerspectiveCamera(62, 1, 0.3, 9000);
   private readonly composer: EffectComposer;
-  private readonly lens = new ShaderPass(LensShader);
+  private readonly lens: ShaderPass;
+  private readonly bloom = new UnrealBloomPass(new THREE.Vector2(1, 1), 0.62, 0.55, 0.85);
+  /** Phones only: 0 is the normal phone preset; higher is lighter, used when frames drop. */
+  tier = 0;
 
-  constructor(container: HTMLElement) {
+  constructor(
+    container: HTMLElement,
+    private readonly mobile = false,
+  ) {
+    this.lens = new ShaderPass({ ...LensShader, defines: { TAPS: mobile ? 3 : 8 } });
     this.renderer = new THREE.WebGLRenderer({ powerPreference: 'high-performance' });
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.5));
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -114,11 +122,11 @@ export class Stage {
     this.scene.add(key);
     this.scene.environment = this.environment();
 
-    const target = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: 4 });
+    const target = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: mobile ? 0 : 4 });
     this.composer = new EffectComposer(this.renderer, target);
     this.composer.addPass(new RenderPass(this.scene, this.camera));
     this.composer.addPass(new ShaderPass(CleanShader));
-    this.composer.addPass(new UnrealBloomPass(new THREE.Vector2(1, 1), 0.62, 0.55, 0.85));
+    this.composer.addPass(this.bloom);
     this.composer.addPass(new OutputPass());
     this.composer.addPass(this.lens);
 
@@ -166,7 +174,22 @@ export class Stage {
 
   setQuality(low: boolean) {
     this.low = low;
-    this.renderer.setPixelRatio(low ? 1 : Math.min(window.devicePixelRatio, 1.5));
+    this.apply();
+  }
+
+  /** Step down one level of detail. False once there is nothing left to drop. */
+  degrade() {
+    if (this.tier >= 3) return false;
+    this.tier++;
+    this.apply();
+    return true;
+  }
+
+  private apply() {
+    const full = Math.min(window.devicePixelRatio, 1.5);
+    const phone = [Math.min(full, 1.35), 1, 0.8, 0.65][Math.max(this.tier, this.low ? 1 : 0)];
+    this.renderer.setPixelRatio(this.mobile ? Math.min(full, phone) : this.low ? 1 : full);
+    this.bloom.enabled = !this.mobile || this.tier < 2;
     this.resize();
   }
 
